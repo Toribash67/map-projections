@@ -1,0 +1,307 @@
+# Map Projections Explorer, other worlds: Design
+
+Builds on `2026-11-06-map-projections-design.md`, `2026-11-16-world-layers-design.md` and
+`2026-11-29-satellite-export-design.md`. Where they disagree, this one wins. Status: not
+built.
+
+Source of the request: the owner, on 2026-11-29: "Since we've added earth satellite, could
+we add other worlds? like the moon, mars, venus, and other bodies in the solar system?";
+"world as a choice for the whole app"; "a cool animation when switching world, probably by
+animating to the globe projection, then moving across space to the new world, then
+unfolding to the same projection as we previously were on, with the same parameters"; of
+three mock-ups of that, "B! Looks awesome"; of the ways to draw a world, "I like height
+bands for both, which seems the most genuine"; and "The colors should be different
+according to the world". What the owner chose is marked *(owner)*; the rest is *(our
+call)*.
+
+## Intent
+
+The app shows what a projection does to a sphere, and has only ever had one sphere to show
+it on. Every projection, morph and indicatrix works on any sphere. So the Earth becomes
+one world of several, chosen for the whole app, and the others are drawn from what is
+really known of them: how high their ground is.
+
+## Goals
+
+- A choice of **World** for the whole app: Earth, Mars, the Moon, Venus, Mercury *(owner)*.
+- Each world other than the Earth is drawn as **bands of height**, on the map as it is
+  explored and in a picture for export alike *(owner)*.
+- Each world has **colours of its own**, which a theme does not change *(owner)*.
+- Changing world is a **trip**: the map folds into a globe, the view flies across space to
+  the other world, and that world unfolds into the same projection with the same
+  parameters *(owner)*.
+- Everything that depends only on the sphere works on every world as it does on the Earth:
+  every projection and its parameters, morphs, the graticule, indicatrices, standard
+  lines, drawings, the zoom, both exports.
+
+## Non-goals
+
+- Worlds with no ground to measure, or none measured: the giant planets, and a world the
+  user supplies as a picture. Middle-earth was asked about and is not here: its maps are
+  under copyright and are not of a globe *(owner dropped these)*.
+- The moons of other planets, Pluto, asteroids. The structure should not shut them out.
+- A photograph of a world on the map as it is explored. It stays in export, as the Earth's
+  does.
+- The Earth in bands of height on the map as it is explored. It is drawn as it is now.
+- True relative sizes in the trip. Both worlds are shown as large as each other.
+- Worlds as ellipsoids. Each is a sphere, as the Earth is in this app.
+
+## Anti-goals
+
+- A first load heavier for any of this: a world's data is fetched when it is first chosen.
+- A map that moves less smoothly on another world than the Earth's does with its political
+  colours on, which is the heaviest the explored map is today.
+- A world that is drawn from invented shapes, or from the Earth's.
+- A layer that is offered and does nothing: what a world has no data for is not shown.
+- A trip that cannot be skipped, or that plays for someone who has asked their system for
+  less motion.
+
+## What a world is
+
+A world is a description, and adding one is adding a description and its files, not code:
+
+- its name;
+- its bands of height: the levels, in metres, and the colour of each;
+- the colours of the lines that are drawn on it;
+- which layers it has (below);
+- the tilt of its axis, for its reference circles;
+- where its data files are, for the map as it is explored and for export;
+- for export, later: its names, and its picture.
+
+The Earth is a world too, with the layers it has now. Its land, coast and countries are
+its own way of being drawn, and are not bands.
+
+The code already calls the Earth's extra data `World` (`src/data/world.ts`). What the new
+thing is called in code is left to the builder; on screen it is **World**.
+
+## How a world is drawn
+
+**In bands of height** *(owner)*: all that is higher than each of seven levels, each band
+lying within the one before it, over the colour of the lowest ground. No line is drawn
+round a band. There is no sea and no coast, and the outline of the map is the edge of the
+lowest colour.
+
+**Each world has a recipe of its own** *(our call, from the trial)*. The levels are chosen
+for the world so that each band has a fair share of it. The trial used, and the owner saw:
+
+| World | Levels, in metres | Measured from |
+| --- | --- | --- |
+| Mars | −4000, −2500, −1000, 500, 2000, 4000, 8000 | the areoid, as the grid has it |
+| Moon | −3000, −1500, −500, 500, 1500, 3000, 5000 | a sphere of 1,737.4 km |
+
+Venus and Mercury get levels the same way when they are built, and the owner looks at each
+world before it ships, as with these two.
+
+**Colours** *(owner: the world's own)*: eight to a world, from the lowest ground to the
+highest. A theme changes the page, the graticule, the accent and the panels, and not the
+world: Mars is rust on Blueprint's dark blue. The trial's, which the owner saw:
+
+| World | Lowest to highest |
+| --- | --- |
+| Mars | `#f3e2c8` `#e8c9a4` `#dcae84` `#cf9a74` `#b97f5c` `#9c6247` `#7a4735` `#f4efe9` |
+| Moon | `#8f8d89` `#a3a19d` `#b5b3af` `#c7c5c0` `#d6d4cf` `#e2e0db` `#eeece8` `#faf9f6` |
+
+Mars's highest is near white on purpose: only the tops of the great volcanoes reach it.
+They are not among the colours a user can set *(our call)*; the theme's Land, Sea and Coast
+colours have no effect on another world and are not offered there.
+
+**The lines on a world are the world's too** *(our call)*. A theme's graticule is chosen
+against the theme's land and sea: Blueprint's is a faint white, and would vanish on Mars's
+pale lowlands. So the graticule, the reference circles and the standard lines on another
+world are in colours the world brings, the same on every theme. The trial drew the
+graticule in `rgba(60, 40, 30, 0.18)` on both worlds, which the owner saw; the other two
+are the builder's to choose, a dark tone of the world, and the owner's to look at. What is
+in the accent colour (indicatrices, drawings) stays the theme's, as the accent is chosen to
+stand out from anything. The satellite ground met the same thing and has one colour for
+over the picture; this is that, to a world.
+
+**How heavy** *(measured)*: the bands of a world on the map as it is explored are no more
+than **15,000 points** in all. The trial timed the real app in a morph and in a drag:
+
+| | Points | Work in a frame of a drag | The same, processor four times slower |
+| --- | --- | --- | --- |
+| Earth, as it starts | | 5 ms | 24 ms |
+| Earth, political colours | | 6 ms | 27 ms |
+| Mars | 21,000 | 9 ms | 42 ms |
+| Mars | 10,000 | 6 ms | 26 ms |
+| Moon, as first traced | 70,000 | 43 ms | 174 ms |
+| Moon, smoothed | 13,000 | 9 ms | 37 ms |
+| Moon, smoothed more | 7,000 | 6 ms | 28 ms |
+
+So Mars as first traced is over, and the Moon must be smoothed before it is traced: its
+craters are what make it heavy. Smoothed to 13,000 points it still reads as the Moon. A
+picture for export is not held to this, and has finer bands, as the Earth's heights have a
+coarse set and a fine one.
+
+**Zoomed in, the finer bands are drawn** *(our call)*, from the zoom at which the Earth has
+its finer coast and by the same means: only what the window shows is cut, and where even
+that is too slow the coarse bands are drawn while the map moves and the finer when it
+rests. Without them a world looked at closely is plainly made of straight edges.
+
+If a world cannot be brought under the limit and still look like itself, fewer bands are
+drawn while the map moves and all of them when it rests, as the app already does for one
+of the Earth's layers. That is the fallback, not the plan.
+
+## The layers of a world
+
+On the map as it is explored, another world has: **Height** (its bands, in place of Land),
+Graticule, Tissot indicatrices, Standard lines, Reference circles, Drawings. It has no
+Coastline, Country borders or Political colours, and those are not shown *(our call)*.
+
+- **One set of choices for every world** *(our call)*: the graticule switched off on the
+  Earth is off on Mars. **Height is a switch of its own**, on at first and kept apart from
+  Land, so that hiding the Earth's land does not hide Mars. With Height off a world is its
+  lowest colour alone, within the map's outline, as the Earth without its land is its sea.
+
+- **Reference circles** are the world's own: its equator, and its tropics and polar circles
+  from the tilt of its axis. Mars's is 25.19°. Where the tilt is under a degree (the Moon,
+  Venus, Mercury) only the equator is drawn *(our call)*.
+- **Drawings belong to a world** *(our call, told to the owner)*: each world keeps its own
+  while the app is open, and has them again when it is come back to. They are not kept
+  between visits, as the Earth's are not.
+- **The small globe in the corner** shows the world that is chosen.
+- **Longitude and latitude** are east-positive, from −180° to 180°, and measured from the
+  centre of the world, as the grids are *(our call)*.
+
+In the export view, another world has what the explored map has, with finer bands, a legend
+of its heights, the frame and the title box. Everything that is the Earth's alone (the
+sea's depth, rivers, lakes, ice, biomes, climates, time zones, plates, countries, cities
+and their names, the Satellite ground) is not shown. The title that is offered is the
+world's name where it was "The World" *(our call)*.
+
+## The trip *(owner: "B")*
+
+1. **Fold.** The map morphs to the globe, by the morph the app has, keeping where it is
+   centred. A zoomed view eases back to the whole map as it folds. Over the second half the
+   page darkens to space, with stars.
+2. **Across.** The view pulls back until the globe is small, crosses to the other world,
+   which is as small, and closes in on it. The two globes are still pictures, drawn once.
+   About two seconds.
+3. **Unfold.** The other world's globe morphs to the projection that was left, with its
+   parameters and its centre. Over the first half the page comes back.
+
+- From the globe there is no fold, and to the globe no unfolding.
+- The projection, its parameters and where it is centred carry over; the zoom does not, and
+  the map arrives whole *(our call, told to the owner)*.
+- A click or a key during the trip ends it at once, on the new world *(our call)*.
+- With the system's setting for less motion, there is no trip: the world changes
+  *(our call, told to the owner)*.
+- The world that is chosen is kept between visits. A visit that starts on another world
+  starts there with no trip.
+- **The world changes when its data has come** *(our call)*. The data is asked for when the
+  world is chosen. The trip waits at the end of the fold until it has come, so the globe
+  that arrives is drawn. Ended by a click or a key before then, the map is the old world's
+  again, as it was, and becomes the new world's with no trip when the data comes. If the
+  data does not come, the map is the old world's again, the choice goes back to it, and a
+  line says the world could not be fetched. The world that is kept between visits is the
+  one that is shown, never one that was only asked for.
+
+The mock-up the owner chose from is described in "The trial" below; its timings (a fold of
+1.4 s, 2.2 s across, 1.4 s to unfold) are where to start, and the builder's to tune.
+
+## Where the data is from
+
+| World | Height | From | Grid |
+| --- | --- | --- | --- |
+| Mars | MOLA, Mars Global Surveyor | NASA PDS Geosciences, MEGDR `megt90n000eb` | 16 to a degree |
+| Moon | LOLA, Lunar Reconnaissance Orbiter | NASA PDS Geosciences, `ldem_16` | 16 to a degree |
+| Venus | Magellan, with Venera and Pioneer Venus | USGS, Global Topography 4641 m | about 23 to a degree |
+| Mercury | MESSENGER | USGS, Global DEM 665 m | 64 to a degree |
+
+NASA's and the USGS's own data are in the public domain. Each is named in the sources line
+of a picture's title box, as the Earth's are. The first two were fetched and traced in the
+trial; the last two have been found and not yet fetched.
+
+A script makes the bands, as `scripts/world-data.mjs` makes the Earth's heights, with the
+same tracing and reduction (`scripts/reduce.mjs`). The files are in the repository and are
+small: Mars's 21,000 points were 360 KB.
+
+What the owner approved is a look, not a file: bands traced from a grid at half a degree,
+smoothed over about 0.8°, at the levels and in the colours above. The trial's files are
+deleted. Its workings are where to start, and the builder's to tune under the limit, with
+the owner's eye on the result:
+
+| | Grid | Smoothed over | Tolerance | Least area | Points |
+| --- | --- | --- | --- | --- | --- |
+| Mars | 8 to a degree | not at all | 0.2° | 1 sq. degree | 21,000 |
+| Mars, reduced harder | 8 to a degree | not at all | 0.4° | 4 | 10,000 |
+| Moon, as first traced | 8 to a degree | not at all | 0.2° | 1 | 70,000 |
+| Moon, smoothed | 2 to a degree | 0.8° | 0.25° | 2 | 13,000 |
+| Moon, smoothed more | 2 to a degree | 1.3° | 0.3° | 3 | 7,000 |
+
+The smoothing is a Gaussian whose sigma is the distance given. The screenshot of Mars in
+the app that the owner saw was the first row.
+
+## In three parts
+
+Each is working software on its own, with a plan of its own *(our call)*.
+
+1. **A choice of world, Mars, and the trip.** The world as a description; the Earth as one;
+   Mars in bands on the explored map and in export; the layers of a world; drawings to a
+   world; the trip.
+2. **The Moon, Venus and Mercury**, by the same recipe: data, levels, colours, and the
+   owner's eye on each.
+3. **What export adds to a world**: the names of its craters, mountains and plains, from the
+   IAU's gazetteer, which the USGS publishes as shapefiles for every world; and its
+   photograph as a ground, through the tiles and the warp the Earth's has. Which picture of
+   each world, and its terms, are settled then: mission teams' mosaics may carry a credit
+   line.
+
+## Approaches
+
+**A. Bands as shapes, through the pipeline the app has** *(owner chose)*. A world's bands
+are polygons, cut and drawn as the Earth's land is. Every projection, morph, drawing and
+SVG export works with no new machinery. Its one risk was speed while the map moves, which
+the trial measured: within reach, under the limit above.
+
+**B. Bands as a picture, warped as the map moves.** The satellite warp, on the explored
+map. It would bring photographs to the explored map, and picture-only worlds. But the warp
+takes seconds to a picture and has never run in a morph, and an SVG would carry a picture
+in place of shapes. Far larger, and what it gains was dropped.
+
+**C. Two tones and a line**, as the Earth is drawn: a low ground and a high, split at one
+height, with a "coast". Tried on real data: Mars split at zero reads as a coast; the Moon
+by height is specks, and reads only when split by how dark it is. The owner preferred
+bands for both.
+
+## The trial
+
+Three throwaways were made, shown to the owner and deleted. None is in the repository.
+
+- **The trip**, as three animations in a browser: a slide across; a flight through space;
+  a line-up of the worlds at their true sizes. The owner chose the flight.
+- **Mars and the Moon from their real grids**, flat and as a globe, split at several
+  heights, by darkness, and in bands; in the world's colours and the theme's.
+- **Mars's and the Moon's bands in the real app**, in the Earth's place, timed in morphs
+  and drags at full speed and with the processor slowed four times. The cut handled bands
+  that cross the antimeridian and cover a pole with nothing wrong to be seen.
+
+## Left to the builder
+
+- What the new thing is called in code, and how the Earth's present data fits under it.
+- How the trip is drawn: the trial flew two still pictures of the globes.
+- The stars, and how the page darkens on each theme.
+- How the levels and smoothing of Venus and Mercury are chosen, within the limit.
+- Where the choice of world sits on screen. Beside the list of projections is the
+  suggestion.
+
+## Tests
+
+- A world's description: every world has seven levels and eight colours, files that exist,
+  and bands under the limit of points.
+- The bands of each world: each lies within the one before it; none is outside the sheet;
+  they cut on the most interrupted maps and with a pole in the middle without a throw.
+- What another world leaves out of the layers, of both panels, and that the Earth has
+  everything it had.
+- Drawings: one made on Mars is not on the Earth, and is on Mars again when Mars is come
+  back to in the same visit.
+- The lines on a world are the same colour on every theme, and the accent is the theme's.
+- Zoomed in, a world has its finer bands, and only what the window shows of them is cut.
+- A world whose data does not come: the map is the old world's, and says so; a trip ended
+  before the data has come.
+- Reference circles from a tilt, and the equator alone where there is none.
+- End to end: Earth to Mars and back from a flat map, from an interrupted one and from the
+  globe; the projection, parameters and centre the same on arrival; the trip skipped by a
+  key; no trip with less motion asked for; the world kept across a reload; an export of
+  Mars as PNG and SVG.
+- That the map as it starts fetches nothing of another world.
