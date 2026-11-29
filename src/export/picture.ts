@@ -7,7 +7,7 @@ import type { Label, Mark } from '../labels/place';
 import { loadPictureData } from '../layers/mapData';
 import { buildLetters, buildOverlayMarks, buildPlateOnly, lettersWanted, overlayOf, overlayWanted, type Overlay, type OverlayInput, type OverlayMeasure, type OverlayWorld } from '../overlay/overlay';
 import { paddingFor, type Plate } from '../plate/plate';
-import { blobOf, exportGround, exportScene, placeExport, type Exported, type ExportOptions, type GroundPicture, type Placed, type Snapshot } from './render';
+import { blobOf, exportGround, exportScene, groundWidth, placeExport, type Exported, type ExportOptions, type GroundPicture, type Placed, type Snapshot } from './render';
 
 /**
  * A picture for export, worked out: the map it is of and the choices it was made with, its scene, and what is over that. `keyOf`
@@ -49,9 +49,14 @@ export class PictureMaker {
     return this.placeKey(snap, opts) + JSON.stringify([opts.detail, cut, ground, cover, graticuleStep, graticuleUnder]);
   }
 
+  /** Everything the Earth's picture depends on: where the map goes, and whether it is for a picture in pixels or for a drawing, which carries one of its own size. */
+  private groundKey(snap: Snapshot, opts: ExportOptions): string {
+    return this.placeKey(snap, opts) + (opts.format === 'svg' ? 'svg' : '');
+  }
+
   /** Whether the scene of this picture is here already, so that making it takes no time to speak of. */
   has(snap: Snapshot, opts: ExportOptions): boolean {
-    return this.scene?.key === this.sceneKey(snap, opts) && this.scene.drawings === snap.drawings && (snap.layers.ground !== 'satellite' || this.ground?.key === this.placeKey(snap, opts));
+    return this.scene?.key === this.sceneKey(snap, opts) && this.scene.drawings === snap.drawings && (snap.layers.ground !== 'satellite' || this.ground?.key === this.groundKey(snap, opts));
   }
 
   /** The picture of a map, with the choices made for it and what has been done to its lettering by hand. */
@@ -62,7 +67,7 @@ export class PictureMaker {
     if (this.scene?.key !== this.sceneKey(snap, opts) || this.scene.drawings !== snap.drawings) this.scene = { key: this.sceneKey(snap, opts), drawings: snap.drawings, exported: await exportScene(snap, opts, placed) };
     // A picture that is drawn holds on to no picture of the Earth: one for print is a quarter of a gigabyte.
     if (snap.layers.ground !== 'satellite') this.ground = null;
-    else if (this.ground?.key !== placeKey) this.ground = { key: placeKey, ground: await exportGround(placed) };
+    else if (this.ground?.key !== this.groundKey(snap, opts)) this.ground = { key: this.groundKey(snap, opts), ground: await exportGround(placed, groundWidth(opts, placed)) };
     const ground = this.ground?.ground ?? null;
     // The same scene on the same ground is the same thing, so that whoever paints it knows it has been painted.
     if (this.whole?.scene !== this.scene.exported.scene || this.whole.ground !== ground) this.whole = { ...this.scene.exported, ground };

@@ -1,6 +1,6 @@
 import type { App } from '../app';
 import { PictureMaker, pictureBlob, type Picture } from '../export/picture';
-import { exportName, ExportTooLarge, lineScaleOf, onMapStyle, pictureOf } from '../export/render';
+import { exportName, ExportTooLarge, groundOf, lineScaleOf, onMapStyle, pictureOf } from '../export/render';
 import { isEdited, labelAt, NO_EDITS, withMove, withRemoved, type LabelEdits } from '../labels/move';
 import type { Label } from '../labels/place';
 import type { PrintLayers } from '../layers/layers';
@@ -283,7 +283,7 @@ export function createExportView(
       const side = CHECK / at.s;
       for (let row = 0; row * side < size.height; row++) for (let col = row % 2; col * side < size.width; col += 2) to.fillRect(col * side, row * side, side, side);
     }
-    drawScene(to, exported.scene, 0, onMapStyle(snap), { lineScale, over: true, ground: exported.ground?.canvas });
+    drawScene(to, exported.scene, 0, onMapStyle(snap), { lineScale, over: true, ground: groundOf(exported) });
     to.restore();
   }
 

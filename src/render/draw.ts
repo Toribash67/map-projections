@@ -261,7 +261,9 @@ function clipToOutline(ctx: CanvasRenderingContext2D, scene: Scene, frame: Frame
 }
 
 /** What a frame works out once and uses in both groups: the outline, where the canvas has paths to keep. Dashes are `dashScale` times as long as on screen. */
-type Frame = { t: number; dashScale: number; quick: boolean; outline?: Path2D; ground?: CanvasImageSource };
+/** A picture of the Earth for a map to lie on, and how large the map's own picture is, which it is drawn to. */
+export type GroundImage = { image: CanvasImageSource; width: number; height: number };
+type Frame = { t: number; dashScale: number; quick: boolean; outline?: Path2D; ground?: GroundImage };
 
 function drawGroup(ctx: CanvasRenderingContext2D, scene: Scene, behind: boolean, frame: Frame, style: Style, base: DOMMatrix): void {
   const { t } = frame;
@@ -325,10 +327,10 @@ function widened(style: Style, by: number): Style {
  * With `over`, the canvas is left as it is and the scene painted on what it has. With `quick`, what is only worth painting for a
  * map that is still is left out: the map is on its way somewhere, and the frame after this one will paint over it.
  *
- * A `ground` is a picture of the Earth, warped as the map is and as large as the picture is, for a map at rest: it is drawn where
- * the sea would be filled, within the map's outline, and everything else is painted on it.
+ * A `ground` is a picture of the Earth, warped as the map is, for a map at rest: it is drawn where the sea would be filled, as
+ * large as the map's picture and within the map's outline, and everything else is painted on it.
  */
-export function drawScene(ctx: CanvasRenderingContext2D, scene: Scene, t: number, style: Style, { lineScale = 1, background, over = false, quick = false, ground }: { lineScale?: number; background?: string | null; over?: boolean; quick?: boolean; ground?: CanvasImageSource } = {}): void {
+export function drawScene(ctx: CanvasRenderingContext2D, scene: Scene, t: number, style: Style, { lineScale = 1, background, over = false, quick = false, ground }: { lineScale?: number; background?: string | null; over?: boolean; quick?: boolean; ground?: GroundImage } = {}): void {
   const base = ctx.getTransform();
   ctx.globalAlpha = 1;
   if (!over) {
@@ -347,7 +349,7 @@ export function drawScene(ctx: CanvasRenderingContext2D, scene: Scene, t: number
   if (ground) {
     ctx.save();
     clipToOutline(ctx, scene, frame);
-    ctx.drawImage(ground, 0, 0);
+    ctx.drawImage(ground.image, 0, 0, ground.width, ground.height);
     ctx.restore();
   }
   drawGroup(ctx, scene, true, frame, widths, base);

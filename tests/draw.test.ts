@@ -402,11 +402,12 @@ test('draw: with a ground, the sea is not filled and the ground is drawn within 
     ops.push({ op: 'drawImage', args: [], alpha: 1, transform: [], path: [] });
   };
   const scene: Scene = { layers: { ...emptyLayers(), ocean: [piece(square(0), square(0))], land: [piece(square(2), square(2))], coast: [piece(square(2), square(2), { closed: false })] }, indicatrices: [] };
-  const ground = { width: 10, height: 10 } as unknown as CanvasImageSource;
-  drawScene(ctx, scene, 0, LIGHT_STYLE, { ground });
+  // A picture of another size than the map's is drawn to the map's: a drawing carries one of a size of its own.
+  const image = { width: 40, height: 40 } as unknown as CanvasImageSource;
+  drawScene(ctx, scene, 0, LIGHT_STYLE, { ground: { image, width: 1000, height: 600 } });
   expect(ops.filter((o) => o.style === LIGHT_STYLE.ocean)).toEqual([]);
   // The ground once, where the picture begins, after a clip to the sea's outline and before anything is painted on it.
-  expect(drawn).toEqual([[ground, 0, 0]]);
+  expect(drawn).toEqual([[image, 0, 0, 1000, 600]]);
   const order = ops.map((o) => o.op).filter((op) => op !== 'fillRect');
   expect(order.slice(0, 2)).toEqual(['clip', 'drawImage']);
   expect(ops.find((o) => o.op === 'clip')!.path).toEqual([[0, 0], [10, 0], [10, 10], [0, 10]]);

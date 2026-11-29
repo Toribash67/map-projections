@@ -103,8 +103,11 @@ function indicatrices(scene: Scene): string[] {
  * that overlap are both seen, as on the canvas.
  *
  * `over` is what goes on top of it all, already written: the names, the degrees, the frame and the title box. See `overlayToSvg`.
+ *
+ * `ground` is a picture of the Earth, warped as the map is, as the address of an image: a drawing cannot draw it, and carries it. It
+ * is as large as the whole drawing, is cut to the map's outline, and is where the sea would be filled, under everything else.
  */
-export function sceneToSvg(scene: Scene, style: Style, size: Viewport, opts: { background: string | null; lineScale: number }, over: string[] = []): string {
+export function sceneToSvg(scene: Scene, style: Style, size: Viewport, opts: { background: string | null; lineScale: number; ground?: string }, over: string[] = []): string {
   const { width, height } = size;
   const k = opts.lineScale;
   const out: string[] = [`<svg xmlns="http://www.w3.org/2000/svg" width="${n(width)}" height="${n(height)}" viewBox="0 0 ${n(width)} ${n(height)}" stroke-linejoin="round" stroke-linecap="round">`];
@@ -117,8 +120,21 @@ export function sceneToSvg(scene: Scene, style: Style, size: Viewport, opts: { b
   // are written once and used by name, so they take their colour from their group and have none of their own.
   const borrowed = new Set(DRAW_ORDER.flatMap((entry) => [...(entry.from ?? []), ...(entry.within ? [entry.within] : [])]));
   const clips = new Set<string>();
+  // The map's outline, to cut to: the pieces of the sea, wound the same way, so that none cancels another. Written once, when first wanted.
+  let outlined = false;
+  const outline = (): void => {
+    if (outlined) return;
+    outlined = true;
+    out.push(`<clipPath id="outline"><path d="${piecesOf('ocean').filter((p) => p.closed).map((p) => pathOf(p, signedArea(p) < 0)).join('')}"/></clipPath>`);
+  };
 
   for (const { layer, from, fill, within, stroke, width: lineWidth, dash, taper } of DRAW_ORDER) {
+    if (layer === 'ocean' && opts.ground) {
+      // The sea is in the picture of the Earth, which is here in its place.
+      outline();
+      out.push(`<image id="ground" href="${opts.ground}" width="${n(width)}" height="${n(height)}" preserveAspectRatio="none" clip-path="url(#outline)"/>`);
+      continue;
+    }
     // A line on its way in has no width yet.
     if (taper === 'in') continue;
     if (from) {
@@ -155,9 +171,8 @@ export function sceneToSvg(scene: Scene, style: Style, size: Viewport, opts: { b
 
   const ellipses = indicatrices(scene);
   if (ellipses.length > 0) {
-    // An ellipse is cut by the map's edge like the coast. The pieces of the sea are wound the same way, so that none cancels another.
-    const outline = piecesOf('ocean').filter((p) => p.closed);
-    out.push(`<clipPath id="outline"><path d="${outline.map((p) => pathOf(p, signedArea(p) < 0)).join('')}"/></clipPath>`);
+    // An ellipse is cut by the map's edge like the coast.
+    outline();
     out.push(`<g id="tissot" clip-path="url(#outline)" ${paint('fill', style.indicatrix)}>`, ...ellipses, '</g>');
   }
   out.push(...over, '</svg>');

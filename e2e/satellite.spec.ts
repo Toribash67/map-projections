@@ -171,6 +171,42 @@ test('the file is the picture: the Earth within the map, and nothing outside it 
   expect(sandy(read.sahara), `Sahara ${read.sahara}`).toBe(true);
 });
 
+test('the drawing has the picture in it, cut to the map, and no larger than a drawing can carry', async ({ page }) => {
+  await onSatellite(page, 'robinson');
+  await side(page).getByRole('radio', { name: 'Transparent', exact: true }).check();
+  await side(page).getByRole('radio', { name: 'SVG', exact: true }).check();
+  await pictured(page);
+  const url = await saved(page);
+  const read = await page.evaluate(
+    async ([url, place]) => {
+      const text = await (await fetch(url as string)).text();
+      const hrefs = [...text.matchAll(/<image id="ground" href="(data:image\/jpeg;base64,[^"]+)"/g)].map((m) => m[1]!);
+      const inner = new Image();
+      inner.src = hrefs[0]!;
+      await inner.decode();
+      // The whole drawing, as a browser draws it, a thousand pixels across.
+      const image = new Image();
+      image.src = url as string;
+      await image.decode();
+      const scale = 1000 / image.naturalWidth;
+      const canvas = document.createElement('canvas');
+      [canvas.width, canvas.height] = [1000, Math.round(image.naturalHeight * scale)];
+      const ctx = canvas.getContext('2d')!;
+      ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+      const [x, y] = (window as any).__export.project(place);
+      return { images: hrefs.length, inner: inner.naturalWidth, width: image.naturalWidth, bytes: text.length, corner: [...ctx.getImageData(2, 2, 1, 1).data], sahara: [...ctx.getImageData(Math.round(x * scale), Math.round(y * scale), 1, 1).data] };
+    },
+    [url, SAHARA] as const,
+  );
+  expect(read.images).toBe(1);
+  // A drawing is as large as the window shows the map, and is sharp at any size; the picture in it is larger, for when it is enlarged.
+  expect(read.width).toBeLessThan(2000);
+  expect(read.inner).toBe(4096);
+  expect(read.bytes).toBeLessThan(8_000_000);
+  expect(read.corner[3]).toBe(0);
+  expect(sandy(read.sahara), `Sahara ${read.sahara}`).toBe(true);
+});
+
 test('a title typed does not warp the picture again', async ({ page }) => {
   await onSatellite(page, 'robinson');
   await page.evaluate(() => ((window as any).__ground = (window as any).__export.picture.exported.ground.canvas));

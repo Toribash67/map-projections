@@ -135,6 +135,38 @@ describe('a map at rest as SVG', () => {
   });
 });
 
+describe('a map on a picture of the Earth, as SVG', () => {
+  const HREF = 'data:image/jpeg;base64,AAAA';
+  const on = sceneOf('mollweide');
+  const drawing = sceneToSvg(on, STYLE, VIEW, { background: null, lineScale: 1, ground: HREF });
+
+  test('the picture is an image within the outline of the map, in place of the sea', () => {
+    expect(drawing).toContain(`<image id="ground" href="${HREF}" width="${VIEW.width}" height="${VIEW.height}" preserveAspectRatio="none" clip-path="url(#outline)"/>`);
+    expect(drawing).not.toContain('<g id="ocean"');
+    // Under everything that is drawn on it.
+    for (const id of ['graticule', 'coast', 'drawings']) expect(drawing.indexOf('id="ground"')).toBeLessThan(drawing.indexOf(`<g id="${id}"`));
+    expect(drawing.indexOf('<clipPath id="outline">')).toBeLessThan(drawing.indexOf('id="ground"'));
+  });
+
+  test('the outline is written once, for the picture and the indicatrices alike, and is the sea\'s own', () => {
+    expect(drawing.match(/<clipPath id="outline">/g)).toHaveLength(1);
+    expect(drawing).toContain('<g id="tissot" clip-path="url(#outline)"');
+    const outline = (text: string) => text.match(/<clipPath id="outline"><path d="([^"]+)"\/><\/clipPath>/)![1];
+    expect(outline(drawing)).toBe(outline(svg));
+  });
+
+  test('it is well formed, and without a picture the drawing is as it always was', () => {
+    const open: string[] = [];
+    for (const tag of tagsOf(drawing)) {
+      if (tag.empty) continue;
+      if (tag.closes) expect(open.pop()).toBe(tag.name);
+      else open.push(tag.name);
+    }
+    expect(open).toEqual([]);
+    expect(sceneToSvg(scene, STYLE, VIEW, { background: STYLE.background, lineScale: 1, ground: undefined })).toBe(svg);
+  });
+});
+
 describe('what is over a map, as SVG', () => {
   const measure = { label: (text: string) => 0.62 * text.length, plate: (text: string) => 0.6 * text.length };
   const on = { ...DEFAULT_LAYERS.on, countryNames: true, degrees: true, frame: true, titleBox: true };

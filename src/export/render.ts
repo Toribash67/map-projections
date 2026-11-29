@@ -4,7 +4,7 @@ import { loadMapData, loadPictureData, withPictureData } from '../layers/mapData
 import { buildScene, type Scene } from '../morph/scene';
 import { compile, matchStop } from '../projections/compile';
 import type { CompiledProjection, ProjectionState } from '../projections/types';
-import { drawScene } from '../render/draw';
+import { drawScene, type GroundImage } from '../render/draw';
 import { overPicture, type Style } from '../render/style';
 import { paddingFor } from '../plate/plate';
 import { computeScreen, mapSize, type ScreenTransform, type Viewport } from '../screen/screen';
@@ -66,10 +66,20 @@ const scaled = (s: ScreenTransform, by: number): ScreenTransform => ({ ...s, k: 
 /** Where an export puts the map: its size, by how much it is larger than the screen, the map as it is placed in it, and how far it is zoomed in. */
 export type Placed = { size: Viewport; lineScale: number; member: Member; zoom: number };
 /**
- * A picture of the Earth from space, warped as a map is, on a canvas as large as the picture: how much finer than its source the
- * picture is (see `softness`), and how many of the tiles it was drawn from did not come, and were had from a coarser level.
+ * A picture of the Earth from space, warped as a map is, on a canvas: how much finer than its source the canvas is (see `softness`),
+ * and how many of the tiles it was drawn from did not come, and were had from a coarser level. The canvas is as large as the picture
+ * for export where that is a picture in pixels; for a drawing, which is as large as the window and is enlarged, it is larger.
  */
 export type GroundPicture = { canvas: HTMLCanvasElement; soft: { factor: number; share: number }; missed: number };
+
+/** How wide, in pixels, the picture of the Earth in a drawing is. A drawing is its lines; a picture as large as a print would make it a file too large to open. */
+export const SVG_GROUND_WIDTH = 4096;
+
+/** How wide the picture of the Earth is made for an export: as the export is, but for a drawing that is smaller than a drawing carries. */
+export const groundWidth = (opts: Pick<ExportOptions, 'format'>, { size }: Placed): number => (opts.format === 'svg' && size.width < SVG_GROUND_WIDTH ? SVG_GROUND_WIDTH : size.width);
+
+/** The ground of an export as it is painted: its picture, drawn as large as the export. */
+export const groundOf = ({ ground, size }: Exported): GroundImage | undefined => (ground ? { image: ground.canvas, ...size } : undefined);
 /** An export worked out: its scene, where the map is placed in it, and the picture of the Earth it lies on, if it lies on one. */
 export type Exported = Placed & { scene: Scene; ground: GroundPicture | null };
 
@@ -116,13 +126,15 @@ export async function exportScene(snap: Snapshot, opts: ExportOptions, placed: P
 
 /**
  * The Earth from space as the map of an export has it. What draws it is fetched when this is first asked for, with the tiles it is
- * drawn from: a picture that is drawn has none of it. Rejects with `NoWebGL`, `NoTiles` or `ExportTooLarge`.
+ * drawn from: a picture that is drawn has none of it. `across` is how wide it is made, where that is not as wide as the export.
+ * Rejects with `NoWebGL`, `NoTiles` or `ExportTooLarge`.
  */
-export async function exportGround(placed: Placed): Promise<GroundPicture> {
+export async function exportGround(placed: Placed, across = placed.size.width): Promise<GroundPicture> {
   const [{ buildMesh, softness }, { warp }, { TileSource, loadBitmap }, { BUNDLED }] = await Promise.all([import('../satellite/mesh'), import('../satellite/warp'), import('../satellite/tiles'), import('../satellite/pyramid')]);
-  const mesh = buildMesh(placed.member);
+  const by = across / placed.size.width;
+  const mesh = buildMesh({ compiled: placed.member.compiled, screen: scaled(placed.member.screen, by) });
   const tiles = new TileSource(loadBitmap, import.meta.env.BASE_URL);
-  const canvas = await warp(mesh, placed.size, tiles, BUNDLED);
+  const canvas = await warp(mesh, { width: Math.round(placed.size.width * by), height: Math.round(placed.size.height * by) }, tiles, BUNDLED);
   return { canvas, soft: softness(mesh, BUNDLED), missed: tiles.missed };
 }
 
@@ -177,12 +189,36 @@ export function probeCanvas(size: Viewport): HTMLCanvasElement {
 }
 
 /** The picture as PNG. */
-function toPng(scene: Scene, size: Viewport, lineScale: number, style: Style, onMap: Style, background: string | null, overlay: Overlay | null, ground: GroundPicture | null): Promise<Blob> {
+function toPng(scene: Scene, size: Viewport, lineScale: number, style: Style, onMap: Style, background: string | null, overlay: Overlay | null, ground: GroundImage | undefined): Promise<Blob> {
   const canvas = probeCanvas(size);
   const ctx = canvas.getContext('2d')!;
-  drawScene(ctx, scene, 0, onMap, { lineScale, background, ground: ground?.canvas });
+  drawScene(ctx, scene, 0, onMap, { lineScale, background, ground });
   if (overlay) drawOverlay(ctx, overlay, style, onMap);
   return new Promise((resolve, reject) => canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new ExportTooLarge())), 'image/png'));
+}
+
+// How far, in the pixels of that picture, the Earth is spread past the map's edge under what is clear there, in steps.
+const SPREAD = [2, 4, 8];
+
+/**
+ * A warped picture of the Earth as the address of a JPEG that holds it, no wider than a drawing carries. A JPEG has nothing clear,
+ * and mixes each pixel with those about it: so the Earth is first spread a little past the map's edge, where the drawing cuts it
+ * off, and what is left is black. Otherwise the black would shade the rim of the map.
+ */
+export function groundImage(ground: HTMLCanvasElement): string {
+  const scale = Math.min(1, SVG_GROUND_WIDTH / ground.width);
+  const canvas = probeCanvas({ width: Math.round(ground.width * scale), height: Math.round(ground.height * scale) });
+  const ctx = canvas.getContext('2d')!;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(ground, 0, 0, canvas.width, canvas.height);
+  ctx.globalCompositeOperation = 'destination-over';
+  for (const by of SPREAD) {
+    // The picture as it now is, under itself, to every side. A canvas drawn on itself is drawn as it was before the drawing.
+    for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [1, -1], [-1, 1], [1, 1]]) ctx.drawImage(canvas, dx! * by, dy! * by);
+  }
+  ctx.fillStyle = 'black';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL('image/jpeg', 0.9);
 }
 
 /** A picture that has been worked out, as a file: a PNG picture or an SVG drawing. Rejects with `ExportTooLarge` when it cannot be made at this size. */
@@ -193,15 +229,15 @@ export async function blobOf(snap: Snapshot, opts: ExportOptions, exported: Expo
   const onMap = onMapStyle(snap);
   if (opts.format === 'svg') {
     const over = overlay ? overlayToSvg(overlay, snap.style, await fontFaceCss(), onMap) : [];
-    return new Blob([sceneToSvg(scene, onMap, size, { background, lineScale }, over)], { type: 'image/svg+xml' });
+    return new Blob([sceneToSvg(scene, onMap, size, { background, lineScale, ground: exported.ground ? groundImage(exported.ground.canvas) : undefined }, over)], { type: 'image/svg+xml' });
   }
-  return toPng(scene, size, lineScale, snap.style, onMap, background, overlay, exported.ground);
+  return toPng(scene, size, lineScale, snap.style, onMap, background, overlay, groundOf(exported));
 }
 
 /** The map as a file, worked out from nothing. Rejects with `ExportTooLarge` when the picture cannot be made at this size. */
 export async function exportBlob(snap: Snapshot, opts: ExportOptions): Promise<Blob> {
   const scene = await exportScene(snap, opts);
-  const exported: Exported = snap.layers.ground === 'satellite' ? { ...scene, ground: await exportGround(scene) } : scene;
+  const exported: Exported = snap.layers.ground === 'satellite' ? { ...scene, ground: await exportGround(scene, groundWidth(opts, scene)) } : scene;
   let overlay: Overlay | null = null;
   if (overlayWanted(snap.layers)) {
     // The typeface first, as the names are fitted by the widths of its letters; and the seas, if they are named. Either may fail
