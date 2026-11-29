@@ -1,10 +1,10 @@
 import type { App } from '../app';
 import type { Detail } from '../data/detail';
 import { screenWidth, SIZE_PRESETS, type ExportOptions, type Snapshot } from '../export/render';
-import { CORNERS, COVER_NAMES, COVERS, DETAIL_NAMES, GROUND_NAMES, GROUNDS, LINE_WEIGHT, SMALLEST_NAME, TITLE_LENGTH, WORLD_NAMES, type Corner, type Cover, type Ground, type PrintLayerId, type PrintLayers } from '../layers/layers';
+import { CORNERS, COVER_NAMES, COVERS, DETAIL_NAMES, GROUND_NAMES, GROUNDS, LINE_WEIGHT, SMALLEST_NAME, TITLE_LENGTH, WORLD_NAMES, type Corner, type Cover, type Ground, type PrintLayerId, type PrintLayers, UNDER_GROUND } from '../layers/layers';
 import { el } from './dom';
 import { icon } from './icons';
-import { createColourControls, createMapLayerControls, tickRow, type Controls } from './layerControls';
+import { createColourControls, createMapLayerControls, tickRow, UNDER_PICTURE, type Controls } from './layerControls';
 import { tip } from './tooltip';
 
 // What can be done to a name on the picture, which nothing on the picture says.
@@ -34,6 +34,7 @@ const TIPS: Record<PrintLayerId, string> = {
 const LETTERING: [PrintLayerId, string][] = [['countryNames', 'Country names'], ['seaNames', 'Sea names'], ['regionNames', 'Ranges and deserts'], ['capitals', 'Capitals'], ['cities', 'Cities'], ['peaks', 'Peaks'], ['degrees', 'Degrees']];
 const PLATE: [PrintLayerId, string][] = [['frame', 'Frame'], ['titleBox', 'Title box']];
 const GROUND_TIPS: Record<Ground, string> = { drawn: 'The map as it is drawn', satellite: "A picture of the Earth from space, from NASA's Blue Marble, in place of the sea and the land as they are drawn" };
+const NO_WEBGL = 'This browser cannot draw it: it has no WebGL 2';
 const COVER_TIP = 'What the land is coloured by: as the map has it, by its height in six steps, by its biome, or by its climate after Köppen. A legend says which colour is which';
 const CORNER_NAMES: Record<Corner, string> = { tl: 'Top left', tm: 'Top middle', tr: 'Top right', ml: 'Middle left', mm: 'Centre', mr: 'Middle right', bl: 'Bottom left', bm: 'Bottom middle', br: 'Bottom right' };
 const SMALLEST = 'The smallest lettering a name may have, in pixels of the map as the window fits it. The smaller, the more countries are named: lettering too small to read at that size can be read in a large print';
@@ -96,6 +97,8 @@ function group(name: string, open: boolean, ...content: HTMLElement[]): HTMLDeta
 export interface ExportHost {
   /** What the picture has over the map's own layers. */
   readonly print: PrintLayers;
+  /** Whether a picture of the Earth can be drawn here at all. */
+  readonly canSatellite: boolean;
   setPrintLayer(id: PrintLayerId, on: boolean): void;
   setPrint(patch: Partial<Omit<PrintLayers, 'on'>>): void;
   /** Whether any name has been moved or taken off by hand, and puts them all back. */
@@ -117,6 +120,8 @@ export interface ExportSide {
   choices(snap: Snapshot): ExportOptions;
   /** Says that something went wrong, or with null that nothing has. */
   notice(text: string | null): void;
+  /** Says, beside the choice of ground, how the Earth's picture falls short of the export, or with null that it does not. */
+  soft(text: string | null): void;
 }
 
 /**
@@ -145,12 +150,17 @@ export function createExportSide(app: App, host: ExportHost): ExportSide {
   };
 
   // The map's own layers, as the Layers panel has them.
-  const layers = createMapLayerControls(app);
+  // What the picture really lies on: the Earth only where it was chosen and can be drawn.
+  const onEarth = (): boolean => host.print.ground === 'satellite' && host.canSatellite;
+  const layers = createMapLayerControls(app, onEarth);
 
   // Land and sea: what the picture lies on, what the land is coloured by, and the finer layers.
   const detailList = el('div', 'layer-list');
   const ground = choice<Ground>('Ground', GROUNDS.map((id): [Ground, string, string] => [id, GROUND_NAMES[id], GROUND_TIPS[id]]), host.print.ground, () => host.setPrint({ ground: ground.value }));
-  detailList.append(ground.el);
+  const soft = el('p', 'export-soft');
+  soft.setAttribute('role', 'status');
+  soft.hidden = true;
+  detailList.append(ground.el, soft);
   const coverRow = el('label', 'option-row', 'Land colours');
   const cover = el('select', 'theme');
   cover.setAttribute('aria-label', 'Land colours');
@@ -362,7 +372,17 @@ export function createExportSide(app: App, host: ExportHost): ExportSide {
     weightValue.textContent = `× ${print.lineWeight}`;
     weight.setAttribute('aria-valuetext', `${print.lineWeight} times`);
     cover.value = print.cover;
-    ground.value = print.ground;
+    ground.value = onEarth() ? 'satellite' : 'drawn';
+    // Where the Earth cannot be drawn it cannot be chosen, and says why.
+    const satellite = ground.input('satellite');
+    satellite.disabled = !host.canSatellite;
+    satellite.parentElement!.classList.toggle('disabled', satellite.disabled);
+    if (satellite.disabled) satellite.parentElement!.setAttribute('aria-description', NO_WEBGL);
+    // What the Earth's picture takes the place of stays as it was chosen, and cannot be switched while the picture is there.
+    for (const id of UNDER_GROUND) boxes.get(id as PrintLayerId)?.disable(onEarth() ? UNDER_PICTURE : null);
+    cover.disabled = onEarth();
+    coverRow.classList.toggle('disabled', cover.disabled);
+    coverRow.setAttribute('aria-description', cover.disabled ? UNDER_PICTURE : COVER_TIP);
     const named = print.on.countryNames || print.on.seaNames || print.on.regionNames || print.on.capitals || print.on.cities || print.on.peaks;
     smallest.disabled = !named;
     smallest.value = String(print.smallestName);
@@ -401,6 +421,10 @@ export function createExportSide(app: App, host: ExportHost): ExportSide {
     notice(text) {
       notice.textContent = text ?? '';
       notice.hidden = text === null;
+    },
+    soft(text) {
+      soft.textContent = text ?? '';
+      soft.hidden = text === null;
     },
   };
 }

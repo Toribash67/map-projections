@@ -1,4 +1,5 @@
 import { probeCanvas } from '../export/render';
+import { canWarp } from './able';
 import type { Viewport } from '../screen/screen';
 import type { Mesh } from './mesh';
 import { levelFor, tileBounds, tilesCovering, TILE, type Tile } from './pyramid';
@@ -72,7 +73,6 @@ type Drawer = {
 };
 
 let drawer: Drawer | null = null;
-let able: boolean | null = null;
 
 function makeDrawer(): Drawer | null {
   if (typeof document === 'undefined') return null;
@@ -102,14 +102,6 @@ function makeDrawer(): Drawer | null {
   return made;
 }
 
-/** Whether this browser can warp a picture at all. Asked once, and remembered. */
-export function canWarp(): boolean {
-  if (able === null) {
-    drawer ??= makeDrawer();
-    able = drawer !== null;
-  }
-  return able;
-}
 
 const keyOf = ({ z, x, y }: Tile): string => `${z}/${x}/${y}`;
 const rad = Math.PI / 180;

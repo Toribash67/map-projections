@@ -860,6 +860,14 @@ h1 {
   color: var(--accent-text);
 }
 
+/* How the Earth's picture falls short of the export: a note beside the choice of it, and no alarm. */
+.export-soft {
+  margin: 2px 0 6px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
 /* Narrow screens: the map on top, with its own controls still on it, and the sidebar scrolling below. */
 @media (max-width: 720px) {
   :root {

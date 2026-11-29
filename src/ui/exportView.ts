@@ -4,6 +4,8 @@ import { exportName, ExportTooLarge, groundOf, lineScaleOf, onMapStyle, pictureO
 import { isEdited, labelAt, NO_EDITS, withMove, withRemoved, type LabelEdits } from '../labels/move';
 import type { Label } from '../labels/place';
 import type { PrintLayers } from '../layers/layers';
+import { softText } from '../export/soft';
+import { canWarp } from '../satellite/able';
 import { drawOverlay } from '../overlay/overlay';
 import { drawScene } from '../render/draw';
 import type { LonLat } from '../projections/types';
@@ -20,6 +22,9 @@ const EXPORT = 'Export the map as a picture or a drawing, with rivers, names and
 const NOT_AT_REST = 'The map is moving: it can be exported when it is at rest';
 const TOO_LARGE = 'Too large for this browser. Try a smaller size, or SVG.';
 const FAILED = 'The picture could not be made. Try a smaller size, or less detail.';
+// The Earth's picture could not be had, and the map is drawn as it would be without it.
+const NO_TILES = 'The picture of the Earth could not be fetched. The map is drawn in its place.';
+const NO_WARP = 'The picture of the Earth could not be drawn. The map is drawn in its place.';
 
 // The room (CSS pixels) left round the picture where it is fitted to the window.
 const MARGIN = 28;
@@ -111,6 +116,10 @@ export function createExportView(
     get print() {
       return print;
     },
+    get canSatellite() {
+      // Asked only once the view is open: the map as it is explored has no use for the answer.
+      return !open || canWarp();
+    },
     setPrintLayer(id, on) {
       if (print.on[id] === on) return;
       setPrint({ ...print, on: { ...print.on, [id]: on } }, 0);
@@ -173,7 +182,9 @@ export function createExportView(
     const map = app.snapshot();
     // The map does not move while it is covered; if it does all the same, the picture waits for it.
     if (!map) return;
-    const snap = pictureOf(map, print);
+    // The Earth for a ground only where it can be drawn: a choice that was kept is kept, and the picture is drawn without it.
+    const wanted: PrintLayers = print.ground === 'satellite' && !canWarp() ? { ...print, ground: 'drawn' } : print;
+    const snap = pictureOf(map, wanted);
     const opts = side.choices(snap);
     const of = JSON.stringify([snap.state, opts.extent, opts.extent === 'view' ? snap.view : null]);
     if (of !== editsFor) [edits, editsFor, chosen] = [NO_EDITS, of, null];
@@ -184,8 +195,27 @@ export function createExportView(
       await new Promise((done) => setTimeout(done, 30));
     }
     try {
-      picture = await maker.make(snap, opts, edits);
-      side.notice(null);
+      let fell: string | null = null;
+      for (let tries = 1; ; tries++) {
+        try {
+          picture = await maker.make(snap, opts, edits);
+          break;
+        } catch (error) {
+          // A picture that is too large is too large with or without the Earth; anything else that goes wrong with the Earth's
+          // picture leaves the map to be drawn as it would be without it, and the choice as it was made, to be tried again.
+          if (snap.layers.ground !== 'satellite' || error instanceof ExportTooLarge) throw error;
+          const lost = error instanceof Error && error.name === 'NoWebGL';
+          // What draws it may have been taken away and can be had again: once more.
+          if (lost && tries === 1) continue;
+          if (!(error instanceof Error) || (error.name !== 'NoWebGL' && error.name !== 'NoTiles')) console.error(error);
+          fell = lost ? NO_WARP : NO_TILES;
+          picture = await maker.make(pictureOf(map, { ...wanted, ground: 'drawn' }), opts, edits);
+          break;
+        }
+      }
+      side.notice(fell);
+      const { ground } = picture.exported;
+      side.soft(ground ? softText(ground.soft, ground.missed) : null);
     } catch (error) {
       side.notice(FAILED);
       console.error(error);

@@ -21,6 +21,8 @@ const at = (page: Page, place: Place): Promise<number[] | null> =>
 const pixel = (page: Page, x: number, y: number): Promise<number[]> =>
   page.evaluate(([x, y]) => [...((window as any).__export.picture.exported.ground.canvas as HTMLCanvasElement).getContext('2d')!.getImageData(x!, y!, 1, 1).data], [x, y]);
 
+// A tile of the Earth's picture, as it is asked for: a file by its level, column and row. (The app's own code is under a folder of the same name.)
+const TILE = /\/satellite\/\d+\/\d+_\d+\.jpg$/;
 const SAHARA: Place = [10, 23];
 const PACIFIC: Place = [-140, 0];
 const GREENLAND: Place = [-40, 75];
@@ -220,7 +222,7 @@ test('a title typed does not warp the picture again', async ({ page }) => {
 test('a picture that is drawn fetches no tile, and one of the Earth fetches only what it needs', async ({ page }) => {
   const tiles: string[] = [];
   page.on('request', (request) => {
-    if (request.url().includes('/satellite/')) tiles.push(new URL(request.url()).pathname);
+    if (TILE.test(new URL(request.url()).pathname)) tiles.push(new URL(request.url()).pathname);
   });
   await open(page);
   await pick(page, 'robinson');
@@ -233,4 +235,104 @@ test('a picture that is drawn fetches no tile, and one of the Earth fetches only
   expect(tiles.length).toBeGreaterThan(0);
   // A picture the size of the window is drawn from the coarse levels: none of the finest is asked for.
   expect(tiles.filter((path) => path.includes('/satellite/3/'))).toEqual([]);
+});
+
+const softLine = (page: Page) => side(page).locator('.export-soft');
+const noticeLine = (page: Page) => side(page).locator('.export-notice');
+const sceneLayers = (page: Page) => page.evaluate(() => Object.keys((window as any).__export.picture.exported.scene.layers)) as Promise<string[]>;
+
+test('what the picture takes the place of cannot be switched, and comes back as it was', async ({ page }) => {
+  await open(page);
+  await pick(page, 'robinson');
+  await settle(page);
+  await openExport(page);
+  await side(page).getByRole('combobox', { name: 'Detail' }).selectOption('110m');
+  const depth = side(page).getByRole('checkbox', { name: 'Sea depth', exact: true });
+  const land = side(page).getByRole('checkbox', { name: 'Land', exact: true });
+  const cover = side(page).getByRole('combobox', { name: 'Land colours' });
+  await depth.check();
+  await cover.selectOption('biomes');
+  await pictured(page);
+  expect(await sceneLayers(page)).toEqual(expect.arrayContaining(['depth0', 'biomes0', 'land']));
+
+  await ground(page, 'Satellite');
+  for (const control of [depth, land, cover, side(page).getByRole('checkbox', { name: 'Lakes', exact: true }), side(page).getByRole('checkbox', { name: 'Ice', exact: true }), side(page).getByRole('checkbox', { name: 'Political colours', exact: true })]) await expect(control).toBeDisabled();
+  // They show what was chosen still.
+  await expect(depth).toBeChecked();
+  await expect(cover).toHaveValue('biomes');
+  expect((await sceneLayers(page)).filter((name) => /^(depth|biomes|land|lakes|ice|political)/.test(name))).toEqual([]);
+  // What is drawn over the picture can be switched as ever.
+  await expect(side(page).getByRole('checkbox', { name: 'Rivers', exact: true })).toBeEnabled();
+  await expect(side(page).getByRole('checkbox', { name: 'Coastline', exact: true })).toBeEnabled();
+
+  await ground(page, 'Drawn');
+  for (const control of [depth, land, cover]) await expect(control).toBeEnabled();
+  expect(await sceneLayers(page)).toEqual(expect.arrayContaining(['depth0', 'biomes0', 'land']));
+  // And the choice is kept: the map's own Layers panel is not changed by it.
+  expect(await page.evaluate(() => (window as any).__app.layers.on.land)).toBe(true);
+});
+
+test('a picture finer than the Earth\'s says so beside it, and one that is not says nothing', async ({ page }) => {
+  await onSatellite(page, 'robinson');
+  await expect(softLine(page)).toBeHidden();
+  await side(page).getByRole('combobox', { name: 'Size' }).selectOption({ label: 'A1 at 300 dpi' });
+  await pictured(page);
+  await expect(softLine(page)).toHaveText(/^The picture of the Earth is coarser than this export over (all|\d+%) of the map, by up to [\d.]+ times\.$/);
+  await expect(softLine(page)).toHaveAttribute('role', 'status');
+  // Nothing of it is written on the picture.
+  await ground(page, 'Drawn');
+  await expect(softLine(page)).toBeHidden();
+});
+
+test('with every tile refused the map is drawn in the picture\'s place, says so, and can be saved', async ({ page }) => {
+  await page.route(TILE, (route) => route.abort());
+  await open(page);
+  await pick(page, 'robinson');
+  await settle(page);
+  await openExport(page);
+  await side(page).getByRole('combobox', { name: 'Detail' }).selectOption('110m');
+  await ground(page, 'Satellite');
+  await expect(noticeLine(page)).toHaveText('The picture of the Earth could not be fetched. The map is drawn in its place.');
+  expect(await sceneLayers(page)).toContain('land');
+  expect(await page.evaluate(() => (window as any).__export.picture.exported.ground)).toBeNull();
+  // The choice is as it was made: when the tiles can be had again, so can the picture.
+  await expect(side(page).getByRole('radio', { name: 'Satellite', exact: true })).toBeChecked();
+  expect((await saved(page)).startsWith('data:image/png')).toBe(true);
+  await page.unroute(TILE);
+  await side(page).getByRole('checkbox', { name: 'Rivers', exact: true }).check();
+  await pictured(page);
+  await expect(noticeLine(page)).toBeHidden();
+  const sahara = await at(page, SAHARA);
+  expect(sahara && sandy(sahara), `Sahara ${sahara}`).toBe(true);
+});
+
+test('with the finer tiles refused the picture is made of the coarser, and says how many did not come', async ({ page }) => {
+  await page.route(/\/satellite\/[23]\/\d+_\d+\.jpg$/, (route) => route.abort());
+  await onSatellite(page, 'robinson');
+  await side(page).getByRole('combobox', { name: 'Size' }).selectOption({ label: '4K' });
+  await pictured(page);
+  const sahara = await at(page, SAHARA);
+  expect(sahara && sandy(sahara), `Sahara ${sahara}`).toBe(true);
+  await expect(softLine(page)).toHaveText(/\d+ tiles of the Earth's picture could not be fetched, and it is coarser where they are\.$/);
+  await expect(noticeLine(page)).toBeHidden();
+});
+
+test('without WebGL 2 the choice cannot be made, and a choice that was kept is drawn', async ({ page }) => {
+  await page.addInitScript(() => {
+    const real = HTMLCanvasElement.prototype.getContext;
+    (HTMLCanvasElement.prototype as any).getContext = function (kind: string, ...rest: unknown[]) {
+      return kind === 'webgl2' ? null : (real as any).call(this, kind, ...rest);
+    };
+    localStorage.setItem('map-projections:prefs:v1', JSON.stringify({ print: { ground: 'satellite' } }));
+  });
+  await open(page);
+  await pick(page, 'robinson');
+  await settle(page);
+  await openExport(page);
+  const satellite = side(page).getByRole('radio', { name: 'Satellite', exact: true });
+  await expect(satellite).toBeDisabled();
+  await expect(side(page).getByRole('radio', { name: 'Drawn', exact: true })).toBeChecked();
+  expect(await sceneLayers(page)).toContain('land');
+  await expect(side(page).getByRole('checkbox', { name: 'Sea depth', exact: true })).toBeEnabled();
+  await expect(noticeLine(page)).toBeHidden();
 });

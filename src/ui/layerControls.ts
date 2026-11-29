@@ -1,5 +1,5 @@
 import type { App } from '../app';
-import { LAYER_NAMES, type GraticuleStep, type MapLayerId } from '../layers/layers';
+import { LAYER_NAMES, UNDER_GROUND, type GraticuleStep, type MapLayerId } from '../layers/layers';
 import { hasStandardLines } from '../layers/standardLines';
 import { PALETTES } from '../theme/palette';
 import { currentScheme } from '../theme/scheme';
@@ -20,6 +20,8 @@ const TIPS: Record<MapLayerId, string> = {
   drawings: 'The shapes drawn on the map',
 };
 const NO_STANDARD = 'This map has no parallel where its scale is true everywhere along it';
+/** Why a layer that a picture of the Earth takes the place of cannot be switched while the picture lies on one. */
+export const UNDER_PICTURE = 'The picture of the Earth is in its place';
 const STEPS: GraticuleStep[] = [10, 15, 30];
 const UNDER = 'The graticule under the land: over the sea only';
 
@@ -52,7 +54,7 @@ export function tickRow(name: string, hint: string, onChange: (on: boolean) => v
 }
 
 /** A box for each layer of the map itself, with how fine the graticule is and whether it lies under the land. */
-export function createMapLayerControls(app: App): Controls {
+export function createMapLayerControls(app: App, underGround: () => boolean = () => false): Controls {
   const set = sets++;
   const list = el('div', 'layer-list');
   const steps = el('span', 'graticule-steps');
@@ -86,6 +88,8 @@ export function createMapLayerControls(app: App): Controls {
       input.checked = on[id];
       // A layer that this map cannot show stays as it was asked for, and says why it is not seen.
       if (id === 'standard') disable(hasStandardLines(app.state.defId) ? null : NO_STANDARD);
+      // On a picture of the Earth the fills are not drawn: they stay as they were asked for, and say why they are not seen.
+      if (UNDER_GROUND.includes(id)) disable(underGround() ? UNDER_PICTURE : null);
     }
     for (const input of stepInputs) {
       input.checked = Number(input.value) === graticuleStep;
