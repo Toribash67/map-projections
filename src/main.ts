@@ -45,7 +45,8 @@ createLocator(find('#locator'), app, prefs.locator, (locator) => {
   prefs.locator = locator;
   savePrefs(prefs);
 });
-createSidebar(app, find('#sidebar'));
+// With a picture being made there is no trip between worlds: the map is not what is looked at.
+createSidebar(app, find('#sidebar'), () => exportView.isOpen);
 // For tests.
 window.__app = app;
 window.__drawing = tools.model;

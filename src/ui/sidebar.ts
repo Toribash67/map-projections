@@ -4,12 +4,14 @@ import { matchStop } from '../projections/compile';
 import { el } from './dom';
 import { createParameters } from './parameters';
 import { createProjectionList } from './projectionList';
+import { createWorldChooser } from './worldChooser';
 
 /**
- * The sidebar: what chooses the projection and shapes it. A filter and the list of projections, which scrolls, and below it the
- * parameters of the map on screen, which stay in view. Everything else is on the map.
+ * The sidebar: what chooses the world and the projection, and shapes the projection. The choice of world, a filter and the list of
+ * projections, which scrolls, and below it the parameters of the map on screen, which stay in view. Everything else is on the map.
+ * `quiet` says when a change of world is to have no trip.
  */
-export function createSidebar(app: App, root: HTMLElement): void {
+export function createSidebar(app: App, root: HTMLElement, quiet: () => boolean = () => false): void {
   const title = el('h1', '', 'Map projections');
   const filter = el('input', 'filter');
   filter.id = 'filter';
@@ -30,7 +32,7 @@ export function createSidebar(app: App, root: HTMLElement): void {
     e.stopPropagation();
   });
 
-  root.append(title, filter, list.el, createParameters(app));
+  root.append(title, createWorldChooser(app, quiet), filter, list.el, createParameters(app));
 
   const sync = () => {
     const match = matchStop(app.state);

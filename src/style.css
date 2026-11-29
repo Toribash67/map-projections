@@ -264,6 +264,57 @@ h1 {
   letter-spacing: 0.01em;
 }
 
+/* The choice of world: one of a few, side by side, the one chosen in the accent's wash. */
+.world-chooser {
+  margin: 0 14px 8px;
+}
+
+.worlds {
+  display: flex;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.world {
+  position: relative;
+  flex: 1;
+  padding: 3px 8px;
+  color: var(--muted);
+  text-align: center;
+  cursor: pointer;
+}
+
+.world + .world {
+  border-left: 1px solid var(--line);
+}
+
+/* The radio itself is not seen: the whole of its label is the button. It is still there for a keyboard and a screen reader. */
+.world input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.world:has(input:checked) {
+  background: var(--accent-wash);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.world:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.world-notice {
+  margin: 4px 0 0;
+  color: var(--accent-text);
+  font-size: 12px;
+}
+
 .filter {
   margin: 0 14px 8px;
   padding: 4px 8px;

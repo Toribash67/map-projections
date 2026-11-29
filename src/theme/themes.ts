@@ -40,6 +40,11 @@ export const COLOUR_NAMES: [ColourKey, string][] = [
  * and the one colour of its lines and names where it lies on a picture of the Earth.
  */
 export const PRINT_COLOURS: readonly ColourKey[] = ['deep', 'high', 'ice', 'rivers', 'labels', 'seaLabels', 'over', 'box'];
+/**
+ * The colours that are the Earth's alone, and have no effect on another world: its sea and land and what is drawn on them, and the
+ * lines, which a world brings in colours of its own. The accent, the page and the title box are a theme's on any world.
+ */
+export const EARTH_COLOURS: readonly ColourKey[] = ['ocean', 'deep', 'land', 'high', 'ice', 'coast', 'rivers', 'graticule', 'borders', 'labels', 'seaLabels', 'over'];
 export type Overrides = Partial<Record<ColourKey, string>>;
 
 /** A school atlas: a pale blue sea, cream land, and countries in clear pastels, with brown borders. */

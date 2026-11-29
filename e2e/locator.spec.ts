@@ -4,7 +4,8 @@ import { toVector } from '../src/geo/densify';
 import { DEFAULT_CAMERA, PAD, pick as pickOnGlobe, toView } from '../src/locator/camera';
 import { REACH } from '../src/locator/surface';
 import { mapStyle } from '../src/render/style';
-import { isSliding, move, open, pick, settle, state } from './support';
+import { BODIES } from '../src/bodies/body';
+import { isSliding, move, open, pick, settle, state, world } from './support';
 
 // The tests run in light mode, as the browser is told to, unless one says otherwise.
 const LIGHT_STYLE = mapStyle('light');
@@ -394,4 +395,34 @@ test('on a phone it sits inside the map, clear of the controls', async ({ page }
   expect(loc!.y).toBeGreaterThanOrEqual(map!.y);
   expect(loc!.y + loc!.height).toBeLessThanOrEqual(map!.y + map!.height);
   expect(loc!.y + loc!.height).toBeLessThanOrEqual(side!.y);
+});
+
+test('on Mars it is a globe of Mars: its bands in its colours under the tint, and none of the Earth\'s sea', async ({ page }) => {
+  await show(page, 'robinson');
+  // Robinson covers the whole globe, so all of it is tinted: each colour with a share of the tint's.
+  const tinted = (colour: string): Rgb => hex(colour).map((v, i) => v * 0.68 + hex(LIGHT_STYLE.tint)[i]! * 0.32) as Rgb;
+  const has = (colour: Rgb) =>
+    page.evaluate(([selector, colour]) => {
+      const c = document.querySelector<HTMLCanvasElement>(selector as string)!;
+      const { data } = c.getContext('2d')!.getImageData(0, 0, c.width, c.height);
+      const [r, g, b] = colour as number[];
+      let count = 0;
+      for (let i = 0; i < data.length; i += 4) if (Math.abs(data[i]! - r!) <= 3 && Math.abs(data[i + 1]! - g!) <= 3 && Math.abs(data[i + 2]! - b!) <= 3) count++;
+      return count;
+    }, [CANVAS, colour] as const);
+  expect(await has(tinted(LIGHT_STYLE.ocean))).toBeGreaterThan(200);
+  await world(page, 'mars');
+  await redrawn(page);
+  // Arabia Terra, in the middle of the side that is seen, is rust: red over blue by 30 or more.
+  const arabia = await colourAt(page, await offsetOf(page, [25, 12]));
+  expect(arabia[0] - arabia[2]).toBeGreaterThanOrEqual(30);
+  const seen = [];
+  for (const colour of BODIES.mars.bands!.colours) if ((await has(tinted(colour))) > 40) seen.push(colour);
+  expect(seen.length).toBeGreaterThanOrEqual(3);
+  expect(await has(tinted(LIGHT_STYLE.ocean))).toBe(0);
+  expect(await has(tinted(LIGHT_STYLE.land))).toBe(0);
+  // And the Earth's again on the Earth.
+  await world(page, 'earth');
+  await redrawn(page);
+  expect(await has(tinted(LIGHT_STYLE.ocean))).toBeGreaterThan(200);
 });

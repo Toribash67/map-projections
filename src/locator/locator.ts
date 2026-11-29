@@ -1,5 +1,6 @@
 import { geoCircle, geoGraticule, geoOrthographic, geoPath, type GeoPermissibleObjects, type GeoSphere } from 'd3-geo';
 import type { App } from '../app';
+import { BODIES } from '../bodies/body';
 import { LAND } from '../data/land';
 import { shapeToGeoJSON } from '../drawing/model';
 import { clampLat, normaliseLon } from '../geo/angles';
@@ -37,7 +38,8 @@ const SHOW_SURFACE = 'Show the surface the map is projected onto: a cylinder, a 
 export type LocatorPrefs = { surface: boolean; collapsed: boolean };
 
 /**
- * A small globe in the corner of the map, for every projection but the globe itself. Its view is fixed: the map's centre, the area
+ * A small globe in the corner of the map, for every projection but the globe itself, of the world that is shown: the Earth's land and
+ * sea, or another world's bands of height over its lowest ground. Its view is fixed: the map's centre, the area
  * the map covers (tinted), the map's own equator and poles, the drawings, and the surface the map is projected onto all move over
  * it as the map is moved, and it does not turn. Dragging it turns it, to look at it from another side, and changes nothing of the
  * map. A click on it moves the map's centre there.
@@ -52,7 +54,7 @@ export function createLocator(container: HTMLElement, app: App, prefs: LocatorPr
   // A touch drag turns the globe, not the page.
   canvas.style.touchAction = 'none';
   canvas.setAttribute('role', 'img');
-  canvas.setAttribute('aria-label', 'The Earth, with the area the map covers, its centre, its own equator and poles, and the surface it is projected onto');
+  canvas.setAttribute('aria-label', 'The world, with the area the map covers, its centre, its own equator and poles, and the surface it is projected onto');
   face.append(canvas);
   const buttons = el('div', 'locator-buttons');
   const button = (name: IconName, label: string, text: string, act: () => void) => {
@@ -130,19 +132,34 @@ export function createLocator(container: HTMLElement, app: App, prefs: LocatorPr
     path(sphere);
     ctx.fillStyle = style.ocean;
     ctx.fill();
-    ctx.beginPath();
-    path(graticule);
-    ctx.strokeStyle = style.graticule;
-    ctx.lineWidth = style.graticuleWidth;
-    ctx.stroke();
-    // The coast is the outline of the land, so one path does for both.
-    ctx.beginPath();
-    path(land);
-    ctx.fillStyle = style.land;
-    ctx.fill();
-    ctx.strokeStyle = style.coast;
-    ctx.lineWidth = style.coastWidth;
-    ctx.stroke();
+    const meridians = () => {
+      ctx.beginPath();
+      path(graticule);
+      ctx.strokeStyle = style.graticule;
+      ctx.lineWidth = style.graticuleWidth;
+      ctx.stroke();
+    };
+    if (BODIES[app.body].bands) {
+      // Another world: its bands, each within the one before it, over its lowest ground, which is the style's `ocean`. It has no
+      // coast, and nothing for the graticule to lie under.
+      (app.data.bands ?? []).forEach((band, i) => {
+        ctx.beginPath();
+        path(band as GeoPermissibleObjects);
+        ctx.fillStyle = style.bands[i]!;
+        ctx.fill();
+      });
+      meridians();
+    } else {
+      meridians();
+      // The coast is the outline of the land, so one path does for both.
+      ctx.beginPath();
+      path(land);
+      ctx.fillStyle = style.land;
+      ctx.fill();
+      ctx.strokeStyle = style.coast;
+      ctx.lineWidth = style.coastWidth;
+      ctx.stroke();
+    }
 
     // The covered area is the sphere less the excluded caps, which are circles in the projection's frame. A speck left out at a
     // pole that the map shows is not a hole in it.

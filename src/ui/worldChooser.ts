@@ -1,0 +1,40 @@
+import type { App } from '../app';
+import { BODIES, BODY_IDS } from '../bodies/body';
+import { el } from './dom';
+
+/**
+ * The choice of world, for the whole app: a radio for each, in a group named 'World', and under it why a world that was asked for
+ * is not shown. The one that is checked is the one asked for, which is the one shown but while another is on its way; if that one
+ * does not come the choice goes back, and the line says so. `quiet` says when a change is to have no trip, as when a picture is
+ * being made.
+ */
+export function createWorldChooser(app: App, quiet: () => boolean): HTMLElement {
+  const root = el('div', 'world-chooser');
+  const group = el('div', 'worlds');
+  group.setAttribute('role', 'radiogroup');
+  group.setAttribute('aria-label', 'World');
+  const inputs = BODY_IDS.map((id) => {
+    const label = el('label', 'world');
+    label.dataset.world = id;
+    const input = el('input', '');
+    input.type = 'radio';
+    input.name = 'world';
+    input.value = id;
+    input.addEventListener('change', () => app.setBody(id, { trip: !quiet() }));
+    label.append(input, el('span', '', BODIES[id].name));
+    group.append(label);
+    return { id, input };
+  });
+  const notice = el('p', 'world-notice');
+  notice.setAttribute('role', 'alert');
+  root.append(group, notice);
+
+  const render = () => {
+    for (const { id, input } of inputs) input.checked = id === app.wanted;
+    notice.hidden = app.bodyNotice === null;
+    notice.textContent = app.bodyNotice ?? '';
+  };
+  app.subscribe(render);
+  render();
+  return root;
+}

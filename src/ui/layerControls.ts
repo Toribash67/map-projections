@@ -1,9 +1,10 @@
 import type { App } from '../app';
-import { LAYER_NAMES, UNDER_GROUND, type GraticuleStep, type MapLayerId } from '../layers/layers';
+import { BODIES, BODY_IDS } from '../bodies/body';
+import { layerNames, UNDER_GROUND, type GraticuleStep, type MapLayerId } from '../layers/layers';
 import { hasStandardLines } from '../layers/standardLines';
 import { PALETTES } from '../theme/palette';
 import { currentScheme } from '../theme/scheme';
-import { COLOUR_NAMES, resolvePalette, THEME_NAMES, type ColourKey, type ThemeId } from '../theme/themes';
+import { COLOUR_NAMES, EARTH_COLOURS, resolvePalette, THEME_NAMES, type ColourKey, type ThemeId } from '../theme/themes';
 import { el } from './dom';
 import { icon } from './icons';
 import { tip } from './tooltip';
@@ -54,7 +55,10 @@ export function tickRow(name: string, hint: string, onChange: (on: boolean) => v
   return { row, input, label, disable };
 }
 
-/** A box for each layer of the map itself, with how fine the graticule is and whether it lies under the land. */
+/**
+ * A box for each layer of the map itself, with how fine the graticule is and whether it lies under the land. There is a box for
+ * every layer any world has, made once; those of the world that is shown are listed, in its order, and the rest are hidden.
+ */
 export function createMapLayerControls(app: App, underGround: () => boolean = () => false): Controls {
   const set = sets++;
   const list = el('div', 'layer-list');
@@ -73,17 +77,31 @@ export function createMapLayerControls(app: App, underGround: () => boolean = ()
     return input;
   });
   const under = tickRow('Under the land', UNDER, (on) => app.setLayerOptions({ graticuleUnder: on }), 'layer-row sub');
-  const boxes = LAYER_NAMES.map(([id, name]) => {
+  const names = new Map<MapLayerId, string>(BODY_IDS.flatMap((id) => layerNames(BODIES[id])));
+  const boxes = [...names].map(([id, name]) => {
     const box = tickRow(name, TIPS[id], (on) => app.setLayer(id, on), 'layer-row', id === 'tissot' ? 'T' : undefined);
-    list.append(box.row);
-    if (id === 'graticule') {
-      box.row.append(steps);
-      list.append(under.row);
-    }
+    if (id === 'graticule') box.row.append(steps);
     return { id, ...box };
   });
+  // The world whose layers are listed.
+  let listed: string | null = null;
+
+  /** Lists the boxes of the world that is shown, in its order. A world with no land has nothing for the graticule to lie under. */
+  function list_(): void {
+    if (listed === app.body) return;
+    listed = app.body;
+    const body = BODIES[app.body];
+    const has = layerNames(body).map(([id]) => id);
+    const rows = has.flatMap((id) => (id === 'graticule' ? [boxes.find((box) => box.id === id)!.row, under.row] : [boxes.find((box) => box.id === id)!.row]));
+    const rest = boxes.filter((box) => !has.includes(box.id)).map((box) => box.row);
+    for (const row of rows) row.hidden = false;
+    for (const row of rest) row.hidden = true;
+    under.row.hidden = body.bands !== null;
+    list.replaceChildren(...rows, ...rest);
+  }
 
   function render(): void {
+    list_();
     const { on, graticuleStep, graticuleUnder } = app.layers;
     for (const { id, input, disable } of boxes) {
       input.checked = on[id];
@@ -143,7 +161,7 @@ export function createColourControls(app: App, has: (key: ColourKey) => boolean 
     reset.addEventListener('click', () => app.setOverride(key, null));
     row.append(label, input, reset);
     colours.append(row);
-    return { key, input, reset };
+    return { key, row, input, reset };
   });
   const resetAll = el('button', 'reset-all', 'Reset colours');
   resetAll.type = 'button';
@@ -162,7 +180,10 @@ export function createColourControls(app: App, has: (key: ColourKey) => boolean 
 
   function render(): void {
     theme.value = app.theme;
-    for (const { key, input, reset } of pickers) {
+    const earthly = BODIES[app.body].bands === null;
+    for (const { key, row, input, reset } of pickers) {
+      // A colour that does nothing on the world that is shown is not offered there: another world has its own ground and lines.
+      row.hidden = !earthly && EARTH_COLOURS.includes(key);
       const own = app.overrides[key];
       // Not under the hand of someone choosing a colour.
       if (document.activeElement !== input) input.value = asHex(own ?? themed(key));

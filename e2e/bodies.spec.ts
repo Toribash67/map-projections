@@ -238,3 +238,83 @@ test('a circle drawn on Mars is measured on Mars', async ({ page }) => {
   // 10 degrees of a great circle on a sphere of 3389.5 km is 592 km; on the Earth it is 1,112.
   expect(Math.abs(km - 592)).toBeLessThan(12);
 });
+
+const worlds = (page: Page) => page.getByRole('radiogroup', { name: 'World' });
+const layersButton = (page: Page) => page.getByRole('button', { name: 'Layers and colours' });
+const layer = (page: Page, name: string) => page.locator('#layers-panel').getByRole('checkbox', { name, exact: true });
+/** The boxes of the Layers panel that can be seen, in order: what each is called, and whether it is ticked. */
+const layerRows = (page: Page) =>
+  page.locator('#layers-panel').getByRole('checkbox').evaluateAll((els) => els.map((el) => [(el as HTMLInputElement).labels![0]!.textContent!.trim(), (el as HTMLInputElement).checked]));
+const sceneLayerNames = (page: Page) => page.evaluate(() => Object.keys((window as any).__app.scene.layers));
+
+test('the world is chosen beside the projections, and the choice is kept up with what is shown', async ({ page }) => {
+  await open(page);
+  await expect(worlds(page).getByRole('radio')).toHaveCount(2);
+  await expect(worlds(page).getByRole('radio', { name: 'Earth' })).toBeChecked();
+  // It sits between the heading and the filter.
+  const order = await page.locator('#sidebar > *').evaluateAll((els) => els.map((el) => el.tagName === 'H1' ? 'heading' : el.classList.contains('world-chooser') ? 'world' : el.id === 'filter' ? 'filter' : 'other'));
+  expect(order.slice(0, 3)).toEqual(['heading', 'world', 'filter']);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await worlds(page).getByRole('radio', { name: 'Mars' }).check();
+  await page.waitForFunction(() => (window as any).__app.body === 'mars');
+  await expect(worlds(page).getByRole('radio', { name: 'Mars' })).toBeChecked();
+  // And follows a change made some other way.
+  await world(page, 'earth');
+  await expect(worlds(page).getByRole('radio', { name: 'Earth' })).toBeChecked();
+});
+
+test('on Mars the Layers panel has Height and what the sphere has, and none of the Earth\'s', async ({ page }) => {
+  await open(page);
+  await pick(page, 'robinson');
+  await settle(page);
+  await layersButton(page).click();
+  await layer(page, 'Land').uncheck();
+  await world(page, 'mars');
+  expect(await layerRows(page)).toEqual([['Height', true], ['Graticule', true], ['Tissot indicatrices', false], ['Standard lines', false], ['Reference circles', false], ['Drawings', true]]);
+  // The Earth's land was hidden, and Mars is not: Height is a switch of its own.
+  expect(rust(await mapPixel(page, CX, CY))).toBe(true);
+  await layer(page, 'Height').uncheck();
+  await frames(page);
+  // Its lowest ground alone, within the map's outline.
+  expect(await mapPixel(page, CX, CY)).toEqual(rgb('#f3e2c8'));
+  await world(page, 'earth');
+  expect(await layerRows(page)).toEqual([
+    ['Land', false], ['Coastline', true], ['Graticule', true], ['Under the land', false], ['Country borders', false], ['Political colours', false],
+    ['Tissot indicatrices', false], ['Standard lines', false], ['Reference circles', false], ['Drawings', true],
+  ]);
+});
+
+test('the graticule switched off on the Earth is off on Mars', async ({ page }) => {
+  await open(page);
+  await pick(page, 'robinson');
+  await settle(page);
+  await layersButton(page).click();
+  await layer(page, 'Graticule').uncheck();
+  await world(page, 'mars');
+  await expect(layer(page, 'Graticule')).not.toBeChecked();
+  expect(await sceneLayerNames(page)).not.toContain('graticule');
+  expect(await sceneLayerNames(page)).toContain('band0');
+});
+
+test('on Mars only the colours that still do something are offered', async ({ page }) => {
+  await open(page);
+  await layersButton(page).click();
+  const offered = () => page.locator('#layers-panel .colour-row').evaluateAll((rows) => rows.filter((row) => !(row as HTMLElement).hidden).map((row) => row.querySelector('.colour')!.textContent));
+  expect(await offered()).toEqual(['Sea', 'Land', 'Coast', 'Graticule', 'Borders', 'Accent', 'Background']);
+  await world(page, 'mars');
+  expect(await offered()).toEqual(['Accent', 'Background']);
+  await world(page, 'earth');
+  expect(await offered()).toEqual(['Sea', 'Land', 'Coast', 'Graticule', 'Borders', 'Accent', 'Background']);
+});
+
+test('a world that cannot be fetched says so under the choice, which goes back to the Earth', async ({ page }) => {
+  await page.route(/bodies\/mars/, (route) => route.abort());
+  await open(page);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await expect(page.locator('.world-notice')).toBeHidden();
+  await worlds(page).getByRole('radio', { name: 'Mars' }).check();
+  await expect(page.locator('.world-notice')).toHaveText('Mars could not be fetched');
+  await expect(page.locator('.world-notice')).toHaveAttribute('role', 'alert');
+  await expect(worlds(page).getByRole('radio', { name: 'Earth' })).toBeChecked();
+  expect(await app(page, 'app.body')).toBe('earth');
+});
