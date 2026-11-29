@@ -57,3 +57,10 @@ export async function type(page: Page, name: string, text: string) {
   // A typed value moves the map there by a slide. A morph under way ignores it, and is not waited for.
   await page.waitForFunction(() => !(window as any).__app.isSliding);
 }
+
+/** Asks for a world with no trip, and waits until it is shown and drawn. */
+export const world = async (page: Page, id: string) => {
+  await page.evaluate((id) => (window as any).__app.setBody(id, { trip: false }), id);
+  await page.waitForFunction((id) => (window as any).__app.body === id, id);
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+};

@@ -633,3 +633,34 @@ test('following the map, a polygon is shown closed just after a corner is placed
   const open = two.drawn().at(-1)!;
   expect(open.kind === 'path' && open.closed).toBe(false);
 });
+
+test('a distance is measured on the world it is on: the Earth unless another is given', () => {
+  expect(radiusKm(90)).toBeCloseTo((Math.PI / 2) * 6371, 6);
+  expect(radiusKm(90, 3389.5)).toBeCloseTo((Math.PI / 2) * 3389.5, 6);
+  // And the circle being drawn is measured by the radius the model has been given.
+  const model = new DrawingModel();
+  model.setTool('circle');
+  model.addPoint([0, 0]);
+  model.preview([10, 0]);
+  expect(model.radiusKm).toBeCloseTo(radiusKm(10), 6);
+  model.radius = 3389.5;
+  expect(model.radiusKm).toBeCloseTo(radiusKm(10, 3389.5), 6);
+});
+
+test('a model given another world\'s shapes has those in place of its own, and no draft', () => {
+  const model = new DrawingModel();
+  let told = 0;
+  model.subscribe(() => told++);
+  model.setTool('line');
+  model.addPoint([0, 0]);
+  model.addPoint([10, 10]);
+  model.finish();
+  model.addPoint([20, 20]);
+  expect([model.shapes.length, model.draft !== null]).toEqual([1, true]);
+  const other: Shape = { kind: 'circle', center: [100, 20], radiusDeg: 15 };
+  told = 0;
+  model.load([other]);
+  expect(model.drawn()).toEqual([other]);
+  expect(model.draft).toBeNull();
+  expect(told).toBe(1);
+});

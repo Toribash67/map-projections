@@ -12,7 +12,7 @@ const stored = (value: unknown) => store(JSON.stringify(value));
 describe('preferences', () => {
   test('with nothing kept, they are the defaults', () => {
     expect(loadPrefs(store())).toEqual(DEFAULT_PREFS);
-    expect(DEFAULT_PREFS).toEqual({ theme: 'auto', overrides: {}, layers: DEFAULT_MAP_LAYERS, print: DEFAULT_PRINT, locator: { surface: true, collapsed: false }, drawMode: 'map' });
+    expect(DEFAULT_PREFS).toEqual({ theme: 'auto', overrides: {}, layers: DEFAULT_MAP_LAYERS, print: DEFAULT_PRINT, locator: { surface: true, collapsed: false }, drawMode: 'map', body: 'earth' });
     expect(PREFS_KEY).toBe('map-projections:prefs:v1');
   });
 
@@ -24,6 +24,7 @@ describe('preferences', () => {
       print: { on: { ...DEFAULT_PRINT.on, rivers: true, countryNames: true, titleBox: true, plates: true, legend: false }, ground: 'satellite', cover: 'biomes', lineWeight: 0.5, smallestName: 3, title: 'Ma carte', subtitle: 'for the hall', corner: 'bl', legendCorner: 'tm' },
       locator: { surface: false, collapsed: true },
       drawMode: 'globe',
+      body: 'mars',
     };
     const s = store();
     savePrefs(prefs, s);
@@ -84,5 +85,13 @@ describe('preferences', () => {
     prefs.locator.surface = false;
     expect(DEFAULT_PREFS.layers.on.land).toBe(true);
     expect(DEFAULT_PREFS.locator.surface).toBe(true);
+  });
+
+  test('the world is kept, and one that is not known, or was never kept, is the Earth with its heights on', () => {
+    expect(loadPrefs(stored({ body: 'mars' })).body).toBe('mars');
+    expect(loadPrefs(stored({ body: 'pluto' })).body).toBe('earth');
+    // From before there were worlds: no world, and layers with no flag for height.
+    const old = loadPrefs(stored({ layers: { on: { land: false, coast: true } } }));
+    expect([old.body, old.layers.on.height, old.layers.on.land]).toEqual(['earth', true, false]);
   });
 });

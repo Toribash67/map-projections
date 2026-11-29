@@ -1,3 +1,4 @@
+import { BODIES, type BodyId } from './bodies/body';
 import { capOceanLayer } from './geo/capCells';
 import { shapeToGeoJSON, type Shape } from './drawing/model';
 import { MorphController } from './morph/controller';
@@ -7,10 +8,10 @@ import { getDef, stops } from './projections/catalog';
 import { compile, stateForStop } from './projections/compile';
 import type { CompiledProjection, LonLat, ProjectionState, Stop } from './projections/types';
 import { drawScene } from './render/draw';
-import { styleOf, type Style } from './render/style';
+import { bodyStyle, styleOf, type Style } from './render/style';
 import type { MapSnapshot } from './export/render';
 import { COARSE, DEFAULT_MAP_LAYERS, sceneLayers, type GraticuleStep, type MapData, type MapLayerId, type MapLayers } from './layers/layers';
-import { loadMapData } from './layers/mapData';
+import { loadBodyData, NO_DATA } from './layers/mapData';
 import { matchStop } from './projections/compile';
 import { computeScreen, isCovered, projectPoint, screenToLonLat, type ScreenTransform, type Viewport } from './screen/screen';
 import { applyView, clampView, FIT, zoomAbout, type View } from './screen/view';
@@ -23,7 +24,7 @@ type Pair = [number, number];
 
 // How long (ms) a zoom from a button or a key takes.
 const ZOOM_TIME = 150;
-// Zoomed in this far, the map is drawn with finer coastlines. They are too many to cut whole on every frame of a drag, so only what is in the window is cut.
+// Zoomed in this far, the map is drawn with finer coastlines, or on another world finer bands. They are too many to cut whole on every frame of a drag, so only what is in the window is cut.
 const FINE_FROM = 3;
 // Where even that takes longer than this (ms), as where the window shows most of a map that is slow to work out, a map that is moving
 // has the coarse coastlines, and the finer ones come when it has been left alone this long (ms).
@@ -61,6 +62,14 @@ export class App {
   theme: ThemeId = 'auto';
   overrides: Overrides = {};
   shapes: Shape[] = [];
+  /** The world that is shown. */
+  body: BodyId = 'earth';
+  /** The world that was asked for: the same, but while another is being fetched. */
+  wanted: BodyId = 'earth';
+  /** Why the world asked for is not shown, until another is asked for. */
+  bodyNotice: string | null = null;
+  /** What the map is drawn from now: the world's coarse data, or nothing yet of a world the visit began on. */
+  data: MapData = COARSE;
   /** The projection last chosen from the list, whose defaults the resets return to. */
   selected: Stop;
 
@@ -74,6 +83,8 @@ export class App {
   private scene: Scene = { layers: {}, indicatrices: [] };
   // The map's colours: the theme's, for the scheme the system is in now, with those set by hand.
   private colours = styleOf(resolvePalette('auto', {}, currentScheme()));
+  // The drawings of the worlds that are not shown, each put by when its world was left: they last as long as the visit.
+  private readonly putBy = new Map<BodyId, Shape[]>();
   private stale = true;
   private sceneIsMorph = false;
   private frameId = 0;
@@ -83,7 +94,7 @@ export class App {
   // The fit under the view, kept so that a map that has not changed keeps the very same screen.
   private viewed: { fit: ScreenTransform; view: View; screen: ScreenTransform } | null = null;
   private zoomTween: { from: View; at: Pair; factor: number; startedAt: number } | null = null;
-  // The finer coastlines, once fetched, and whether they have been asked for.
+  // The finer coastlines, or the finer bands of another world, once fetched, and whether they have been asked for.
   private fine: MapData | null = null;
   private fineAsked = false;
   // How long a frame with them last took, about, the layers it was timed with, and whether the map has been left alone since it last changed.
@@ -101,12 +112,14 @@ export class App {
   /** `kept` is what was remembered from the last visit of how the map looks and what it shows. */
   constructor(
     private readonly canvas: HTMLCanvasElement,
-    kept: { theme?: ThemeId; overrides?: Overrides; layers?: MapLayers } = {},
+    kept: { theme?: ThemeId; overrides?: Overrides; layers?: MapLayers; body?: BodyId } = {},
   ) {
     this.ctx = canvas.getContext('2d', { alpha: false })!;
     this.theme = kept.theme ?? this.theme;
     this.overrides = kept.overrides ?? this.overrides;
     this.layers = kept.layers ?? this.layers;
+    // A visit that begins on another world begins there, with no Earth shown first: its lowest ground, until its bands have come.
+    if (kept.body && kept.body !== 'earth') [this.body, this.wanted, this.data] = [kept.body, kept.body, NO_DATA];
     this.selected = stops.find((s) => s.id === 'globe')!;
     this.state = stateForStop(this.selected);
     this.viewport = { width: canvas.clientWidth, height: canvas.clientHeight };
@@ -118,6 +131,7 @@ export class App {
     // The colours of what was remembered, on the map and the page, before the first frame.
     this.restyle();
     this.resize();
+    if (this.data === NO_DATA) this.fetchBody(this.body);
   }
 
   get isMorphing(): boolean {
@@ -138,7 +152,7 @@ export class App {
   /** What the map shows now, as everything an export needs of it, or null while a morph, a slide or a zoom is under way: only a map at rest is exported. */
   snapshot(): MapSnapshot | null {
     if (this.controller.tick() || this.slide || this.zoomTween) return null;
-    return { state: this.state, named: this.named(), layers: this.layers, style: this.colours, drawings: this.drawings, view: this.view, viewport: this.viewport };
+    return { body: this.body, state: this.state, named: this.named(), layers: this.layers, style: this.colours, drawings: this.drawings, view: this.view, viewport: this.viewport };
   }
 
   /** The projection the map is called by: the one chosen from the list while the map is still a setting of it, or the one it has become. */
@@ -278,6 +292,71 @@ export class App {
     this.notify();
   }
 
+  /**
+   * Asks for a world. It is shown when its data has come, which for the Earth is at once: the map is then that world's, whole, with
+   * the drawings that were made on it, and the finer data of the world that was left is forgotten. If its data does not come the
+   * map stays as it is, and `bodyNotice` says why. Asking for the world that is shown takes back an asking that has not come yet.
+   */
+  setBody(id: BodyId, _how: { trip?: boolean } = {}): void {
+    if (id === this.wanted && this.bodyNotice === null) return;
+    this.wanted = id;
+    this.bodyNotice = null;
+    this.notify();
+    if (id !== this.body) this.fetchBody(id);
+  }
+
+  /** Fetches what a world is drawn from, and shows the world when it has come, if it is still the one wanted. */
+  private fetchBody(id: BodyId): void {
+    loadBodyData(id, 'coarse').then(
+      (data) => this.arrive(id, data),
+      () => this.lost(id),
+    );
+  }
+
+  /** A world's data has come. Unless another has been asked for since, the map is that world's from here on. */
+  private arrive(id: BodyId, data: MapData): void {
+    if (id !== this.wanted || (id === this.body && data === this.data)) return;
+    if (id !== this.body) {
+      // Drawings belong to a world: those of the one that is left are put by, and those made on this one are taken up.
+      this.putBy.set(this.body, this.shapes);
+      this.shapes = this.putBy.get(id) ?? [];
+      this.drawings = { type: 'GeometryCollection', geometries: this.shapes.map(shapeToGeoJSON) };
+      this.body = id;
+      this.forgetFine();
+      // The map arrives whole.
+      this.zoomTween = null;
+      this.view = FIT;
+      this.controller.resize((m) => ({ ...m, screen: this.screenFor(m.compiled) }));
+    }
+    this.data = data;
+    this.invalidate();
+    // The world's own ground and lines, in place of those of the world that was left. It tells the listeners too.
+    this.restyle();
+  }
+
+  /** A world's data did not come. The map stays the world it is, or goes to the Earth if it had nothing yet of the world it began on. */
+  private lost(id: BodyId): void {
+    if (id !== this.wanted) return;
+    const notice = `${BODIES[id].name} could not be fetched`;
+    if (id === this.body) {
+      this.body = 'earth';
+      this.forgetFine();
+      this.data = COARSE;
+      this.invalidate();
+    }
+    this.wanted = this.body;
+    this.bodyNotice = notice;
+    this.restyle();
+  }
+
+  /** The finer data is a world's: it is forgotten when the world changes, and what was being fetched of it is dropped when it comes. */
+  private forgetFine(): void {
+    this.fine = null;
+    this.fineAsked = false;
+    this.fineCost = 0;
+    this.fineTimed = null;
+  }
+
   /** The colours and line widths the map is drawn with now. */
   get style(): Style {
     return this.colours;
@@ -301,7 +380,8 @@ export class App {
   private restyle(): void {
     const system = currentScheme();
     const palette = resolvePalette(this.theme, this.overrides, system);
-    this.colours = styleOf(palette);
+    // A theme changes the page, the accent and the panels on another world, and never its ground or the lines drawn on it.
+    this.colours = bodyStyle(styleOf(palette), BODIES[this.body]);
     // The paper look with nothing set by hand is what the page has of its own, and follows the system by itself.
     const own = this.theme === 'auto' && Object.keys(this.overrides).length === 0;
     applyToPage(document.documentElement, own ? null : palette, chromeScheme(this.theme, system));
@@ -391,14 +471,18 @@ export class App {
     this.request();
   };
 
-  /** Fetches the finer coastlines, the first time the map is looked at closely, and draws the map again with them. */
+  /** Fetches the finer coastlines, or the finer bands of another world, the first time the map is looked at closely, and draws the map again with them. */
   private async fetchFine(): Promise<void> {
     this.fineAsked = true;
+    const body = this.body;
     try {
-      this.fine = await loadMapData('50m');
+      const fine = await loadBodyData(body, 'fine');
+      // The world has changed meanwhile: what came is not this world's.
+      if (body !== this.body) return;
+      this.fine = fine;
     } catch {
-      // The finer coast could not be fetched: the map stays as it is, and it is asked for again the next time.
-      this.fineAsked = false;
+      // The finer data could not be fetched: the map stays as it is, and it is asked for again the next time.
+      if (body === this.body) this.fineAsked = false;
       return;
     }
     this.stale = true;
@@ -435,7 +519,7 @@ export class App {
       // whole and at once, which they are too many for: it has the coarse ones.
       const fine = !target && this.view.zoom >= FINE_FROM && (this.fineCost <= FINE_BUDGET || this.rested) ? this.fine : null;
       if (fine) began = performance.now();
-      const layers = sceneLayers(this.layers, maps, this.drawings, fine ?? COARSE);
+      const layers = sceneLayers(this.layers, maps, this.drawings, fine ?? this.data, BODIES[this.body]);
       // What a map cannot show is only seen in a morph, where it folds over as it moves to its place on the other map: its ocean comes as cells too.
       const cells = target ? capOceanLayer([...source, target]) : null;
       if (cells) layers.capOcean = cells;

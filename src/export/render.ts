@@ -1,3 +1,4 @@
+import type { BodyId } from '../bodies/body';
 import type { Detail } from '../data/detail';
 import { grounded, pictureLayers, sceneLayers, type LayerState, type MapLayers, type PrintLayers } from '../layers/layers';
 import { loadMapData, loadPictureData, withPictureData } from '../layers/mapData';
@@ -37,6 +38,8 @@ export const SIZE_PRESETS: { id: string; label: string; width: number | 'screen'
 
 /** A map as everything a picture of it needs, taken at one moment: the map the app shows, with the layers the picture is to have. */
 export interface Snapshot {
+  /** The world the map is of. */
+  body: BodyId;
   state: ProjectionState;
   /** The projection the map is called by: its name in the list, and its parameters there. */
   named: { name: string; params: ProjectionState['params'] };

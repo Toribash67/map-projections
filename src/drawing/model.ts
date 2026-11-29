@@ -46,8 +46,8 @@ const CIRCLE_LEAVES = 'A circle that size would leave the map.';
 const CROSSES = 'That point would make the polygon cross itself.';
 const CLOSING_CROSSES = 'The edge that closes the polygon would cross it. Undo a point, or place the last one elsewhere.';
 
-/** The length of an arc of a great circle, in kilometres on a sphere of the Earth's mean radius. */
-export const radiusKm = (deg: number): number => deg * rad * EARTH_RADIUS_KM;
+/** The length of an arc of a great circle, in kilometres on a sphere whose radius is `of` kilometres: the Earth's mean radius unless another world's is given. */
+export const radiusKm = (deg: number, of = EARTH_RADIUS_KM): number => deg * rad * of;
 
 const distanceDeg = (a: LonLat, b: LonLat) => geoDistance(a, b) / rad;
 
@@ -116,6 +116,8 @@ export class DrawingModel {
   draft: Draft | null = null;
   /** Why the last click or finish was refused, until something is accepted. */
   notice: string | null = null;
+  /** The radius, in kilometres, of the world that is drawn on, which a circle is measured by. */
+  radius = EARTH_RADIUS_KM;
 
   private current: Tool = 'none';
   private following: Mode = 'globe';
@@ -132,11 +134,11 @@ export class DrawingModel {
     return this.following;
   }
 
-  /** The radius, in kilometres, that the cursor gives the circle being drawn, or null when none is. A circle of the map has none: it is not one on the Earth. */
+  /** The radius, in kilometres, that the cursor gives the circle being drawn, or null when none is. A circle of the map has none: it is not one on the world. */
   get radiusKm(): number | null {
     if (this.following === 'map') return null;
     const radius = this.draft?.kind === 'circle' && this.cursor ? distanceDeg(this.draft.center, this.cursor) : 0;
-    return radius >= MIN_RADIUS ? radiusKm(Math.min(radius, MAX_RADIUS)) : null;
+    return radius >= MIN_RADIUS ? radiusKm(Math.min(radius, MAX_RADIUS), this.radius) : null;
   }
 
   /** Whether `finish` would make the draft a shape, as far as its points go: a line of two or more, a polygon of three or more. */
@@ -277,6 +279,12 @@ export class DrawingModel {
 
   clear(): void {
     this.shapes = [];
+    this.leaveDraft();
+  }
+
+  /** These shapes in place of the model's, as when another world is shown, which has drawings of its own: what was being drawn is dropped. */
+  load(shapes: Shape[]): void {
+    this.shapes = shapes;
     this.leaveDraft();
   }
 

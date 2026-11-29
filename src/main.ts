@@ -25,8 +25,9 @@ const prefs: Prefs = loadPrefs();
 const app = new App(canvas, prefs);
 app.subscribe(() => {
   // The app replaces these when they change, so the same objects mean nothing to keep.
-  if (app.theme === prefs.theme && app.overrides === prefs.overrides && app.layers === prefs.layers) return;
-  Object.assign(prefs, { theme: app.theme, overrides: app.overrides, layers: app.layers });
+  // The world that is kept is the one that is shown, never one that was only asked for: it may not come.
+  if (app.theme === prefs.theme && app.overrides === prefs.overrides && app.layers === prefs.layers && app.body === prefs.body) return;
+  Object.assign(prefs, { theme: app.theme, overrides: app.overrides, layers: app.layers, body: app.body });
   savePrefs(prefs);
 });
 const tools = createDrawingToolbar(app, canvas, find('#notice'), prefs.drawMode, (mode) => {

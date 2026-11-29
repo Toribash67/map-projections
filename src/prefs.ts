@@ -1,3 +1,4 @@
+import { isBody, type BodyId } from './bodies/body';
 import { CORNERS, COVERS, DEFAULT_MAP_LAYERS, DEFAULT_PRINT, GROUNDS, LINE_WEIGHT, SMALLEST_NAME, TITLE_LENGTH, type Corner, type Cover, type GraticuleStep, type Ground, type MapLayers, type PrintLayers } from './layers/layers';
 import { COLOUR_NAMES, THEME_NAMES, type ColourKey, type Overrides, type ThemeId } from './theme/themes';
 
@@ -12,6 +13,8 @@ export interface Prefs {
   locator: { surface: boolean; collapsed: boolean };
   /** Whether shapes drawn on a flat map follow the map or the globe. */
   drawMode: 'map' | 'globe';
+  /** The world that is shown: never one that was only asked for. */
+  body: BodyId;
 }
 
 export const DEFAULT_PREFS: Prefs = {
@@ -21,6 +24,7 @@ export const DEFAULT_PREFS: Prefs = {
   print: DEFAULT_PRINT,
   locator: { surface: true, collapsed: false },
   drawMode: 'map',
+  body: 'earth',
 };
 
 /** Where they are kept. The number is the shape of what is kept: a change of shape that old values cannot be read into takes a new one. */
@@ -107,6 +111,8 @@ export function loadPrefs(storage: Pick<Storage, 'getItem'> | null = browserStor
     print: readPrint(v.print ?? v.layers),
     locator: { surface: flag(locator.surface, DEFAULT_PREFS.locator.surface), collapsed: flag(locator.collapsed, DEFAULT_PREFS.locator.collapsed) },
     drawMode: v.drawMode === 'map' || v.drawMode === 'globe' ? v.drawMode : DEFAULT_PREFS.drawMode,
+    // From before there were worlds, or a world this app does not have: the Earth.
+    body: isBody(v.body) ? v.body : DEFAULT_PREFS.body,
   };
 }
 

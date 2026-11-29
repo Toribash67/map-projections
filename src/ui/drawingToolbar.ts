@@ -1,4 +1,5 @@
 import type { App } from '../app';
+import { BODIES } from '../bodies/body';
 import { DrawingModel, type Mode, type Tool, type Tracer } from '../drawing/model';
 import { circlePath, straightPath } from '../drawing/straight';
 import { screenToLonLat } from '../screen/screen';
@@ -30,6 +31,9 @@ const formatKm = (km: number) => `${km < 100 ? km.toFixed(1) : Math.round(km).to
  */
 export function createDrawingToolbar(app: App, canvas: HTMLCanvasElement, notice: HTMLElement, mode: Mode = 'map', onMode: (mode: Mode) => void = () => {}): { el: HTMLElement; model: DrawingModel } {
   const model = new DrawingModel();
+  // The world whose drawings the model has, and by whose size a circle is measured.
+  let shown = app.body;
+  model.radius = BODIES[shown].radiusKm;
   // What is wanted on a flat map. The model follows the globe whenever the map is the globe.
   let wanted = mode;
   const root = el('div', 'toolbar');
@@ -143,6 +147,14 @@ export function createDrawingToolbar(app: App, canvas: HTMLCanvasElement, notice
 
   // The cursor was read from the map that was there. A morph moves it, so the rubber band waits for the next move.
   app.subscribe(() => {
+    // Another world has been asked for: what was being drawn on this one is dropped, so that it is not put by as a shape of it.
+    if (app.wanted !== app.body && model.draft) model.cancel();
+    // Each world has drawings of its own, which the app has taken up, and a size of its own.
+    if (app.body !== shown) {
+      shown = app.body;
+      model.radius = BODIES[shown].radiusKm;
+      model.load(app.shapes);
+    }
     if (app.isMorphing) model.preview(null);
     // The globe has only one way to draw, and a flat map has the way that was wanted back.
     if ((app.state.defId === 'globe') !== follow.disabled) follow_();

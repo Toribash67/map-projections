@@ -1,0 +1,240 @@
+import { expect, test, type Page } from '@playwright/test';
+import { compile } from '../src/projections/compile';
+import type { LonLat, ProjectionState } from '../src/projections/types';
+import { mapStyle } from '../src/render/style';
+import { projectPoint, type ScreenTransform } from '../src/screen/screen';
+import { open, pick, settle, world } from './support';
+
+// The tests run in light mode, as the browser is told to, unless one says otherwise.
+const LIGHT_STYLE = mapStyle('light');
+
+type Rgb = [number, number, number];
+const rgb = (colour: string): Rgb => [1, 3, 5].map((i) => parseInt(colour.slice(i, i + 2), 16)) as Rgb;
+const near = (a: readonly number[], b: readonly number[], tolerance = 3) => b.every((v, i) => Math.abs(a[i]! - v) <= tolerance);
+/** Mars is rust, lowlands and highlands alike: red over blue by 30 or more. Nothing of the Earth's light map is. */
+const rust = (c: Rgb) => c[0] - c[2] >= 30;
+
+// A place just off the middle of the map, between the lines of the graticule: open sea on the Earth, south of Ghana.
+const [CX, CY] = [513, 313];
+
+/** A pixel of the map, at CSS coordinates of its canvas. */
+const mapPixel = (page: Page, x: number, y: number): Promise<Rgb> =>
+  page.evaluate(
+    ([x, y]) => {
+      const canvas = document.querySelector<HTMLCanvasElement>('#map')!;
+      const ratio = canvas.width / canvas.clientWidth;
+      return [...canvas.getContext('2d')!.getImageData(Math.round(x! * ratio), Math.round(y! * ratio), 1, 1).data.slice(0, 3)] as Rgb;
+    },
+    [x, y],
+  );
+
+/** Every colour that a fair share of the map is painted in, as '#rrggbb'. */
+const coloursOn = (page: Page): Promise<string[]> =>
+  page.evaluate(() => {
+    const canvas = document.querySelector<HTMLCanvasElement>('#map')!;
+    const { data } = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height);
+    const counts = new Map<number, number>();
+    for (let i = 0; i < data.length; i += 4) {
+      const key = (data[i]! << 16) | (data[i + 1]! << 8) | data[i + 2]!;
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    return [...counts].filter(([, count]) => count >= 40).map(([key]) => `#${key.toString(16).padStart(6, '0')}`);
+  });
+
+const frames = (page: Page, count = 2) =>
+  page.evaluate((count) => new Promise<void>((done) => { const next = (left: number): void => (left <= 0 ? done() : void requestAnimationFrame(() => next(left - 1))); next(count); }), count);
+
+const app = <T>(page: Page, read: string): Promise<T> => page.evaluate((read) => new Function('app', `return ${read}`)((window as any).__app), read) as Promise<T>;
+
+/** The requests the page has made for a file of Mars, from now on. */
+function marsRequests(page: Page): string[] {
+  const seen: string[] = [];
+  page.on('request', (request) => void (/bodies\/mars/.test(request.url()) && seen.push(request.url())));
+  return seen;
+}
+
+test('Mars is drawn in its bands in the Earth\'s place, and the Earth comes back as it was', async ({ page }) => {
+  await open(page);
+  await pick(page, 'robinson');
+  await settle(page);
+  await frames(page);
+  const sea = await mapPixel(page, CX, CY);
+  expect(near(sea, rgb(LIGHT_STYLE.ocean))).toBe(true);
+  await world(page, 'mars');
+  expect(rust(await mapPixel(page, CX, CY))).toBe(true);
+  expect(await app(page, '[app.body, app.state.defId]')).toEqual(['mars', 'robinson']);
+  // Several of its colours are on the map, and none of the Earth's sea.
+  const colours = await coloursOn(page);
+  expect(colours).toEqual(expect.arrayContaining(['#f3e2c8', '#cf9a74', '#7a4735']));
+  expect(colours).not.toContain(LIGHT_STYLE.ocean);
+  await world(page, 'earth');
+  expect(await mapPixel(page, CX, CY)).toEqual(sea);
+});
+
+test('the map as it starts fetches nothing of another world, and Mars is fetched when it is chosen', async ({ page }) => {
+  const seen = marsRequests(page);
+  await open(page);
+  await pick(page, 'mercator');
+  await settle(page);
+  expect(seen).toEqual([]);
+  await world(page, 'mars');
+  expect(seen.length).toBeGreaterThanOrEqual(1);
+  // And only what a map that moves is drawn from: the finer bands are for a close look.
+  expect(seen.some((url) => url.includes('mars-fine'))).toBe(false);
+});
+
+test('a theme changes the page round Mars and not Mars', async ({ page }) => {
+  await open(page);
+  await pick(page, 'robinson');
+  await settle(page);
+  await world(page, 'mars');
+  const [corner, middle] = [await mapPixel(page, 2, 2), await mapPixel(page, CX, CY)];
+  await page.evaluate(() => (window as any).__app.setTheme('blueprint'));
+  await frames(page);
+  expect(await mapPixel(page, 2, 2)).not.toEqual(corner);
+  expect(await mapPixel(page, CX, CY)).toEqual(middle);
+  // Nor does a colour set by hand, of those that are the Earth's.
+  await page.evaluate(() => (window as any).__app.setOverride('ocean', '#00ff00'));
+  await frames(page);
+  expect(await mapPixel(page, CX, CY)).toEqual(middle);
+});
+
+test('a drawing made on Mars is not on the Earth, and is on Mars again when Mars is come back to', async ({ page }) => {
+  await open(page);
+  await world(page, 'mars');
+  await page.evaluate(() => {
+    const model = (window as any).__drawing;
+    model.setTool('line');
+    model.addPoint([0, 0]);
+    model.addPoint([20, 10]);
+    model.finish();
+  });
+  const counts = () => page.evaluate(() => [(window as any).__app.shapes.length, (window as any).__drawing.shapes.length]);
+  expect(await counts()).toEqual([1, 1]);
+  await world(page, 'earth');
+  expect(await counts()).toEqual([0, 0]);
+  await world(page, 'mars');
+  expect(await counts()).toEqual([1, 1]);
+  // One drawn on the Earth meanwhile is the Earth's alone.
+  await world(page, 'earth');
+  await page.evaluate(() => {
+    const model = (window as any).__drawing;
+    model.setTool('circle');
+    model.addPoint([10, 10]);
+    model.addPoint([10, 30]);
+    model.addPoint([50, 10]);
+    model.addPoint([50, 30]);
+  });
+  expect(await counts()).toEqual([2, 2]);
+  await world(page, 'mars');
+  expect(await counts()).toEqual([1, 1]);
+});
+
+test('the world is kept across a reload, and starts with no Earth shown first', async ({ page }) => {
+  await open(page);
+  await world(page, 'mars');
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('map-projections:prefs:v1') ?? '{}').body)).toBe('mars');
+  // Every frame from here on: what is just off the middle of the map once it has been drawn.
+  await page.addInitScript(
+    ([x, y]) => {
+      const seen: number[][] = ((window as any).__seen = []);
+      const request = window.requestAnimationFrame.bind(window);
+      window.requestAnimationFrame = (fn) =>
+        request((time) => {
+          fn(time);
+          const canvas = document.querySelector<HTMLCanvasElement>('#map');
+          if (!canvas || !(window as any).__app) return;
+          const ratio = canvas.width / canvas.clientWidth;
+          seen.push([...canvas.getContext('2d')!.getImageData(Math.round(x! * ratio), Math.round(y! * ratio), 1, 1).data.slice(0, 3)]);
+        });
+    },
+    [CX, CY],
+  );
+  await page.reload();
+  await page.waitForFunction(() => (window as any).__app?.data.bands !== undefined);
+  await frames(page);
+  expect(await app(page, '[app.body, app.wanted]')).toEqual(['mars', 'mars']);
+  const seen = await page.evaluate(() => (window as any).__seen as Rgb[]);
+  expect(seen.length).toBeGreaterThan(0);
+  // The globe it starts on has the Earth's sea or land in its middle, and neither was there: only Mars's lowest ground, and then Mars.
+  for (const colour of seen) {
+    expect(near(colour, rgb(LIGHT_STYLE.ocean)), String(colour)).toBe(false);
+    expect(near(colour, rgb(LIGHT_STYLE.land)), String(colour)).toBe(false);
+  }
+  expect(rust(seen.at(-1)!)).toBe(true);
+});
+
+test('a world that cannot be fetched leaves the map as it was, and says so', async ({ page }) => {
+  await page.route(/bodies\/mars/, (route) => route.abort());
+  await open(page);
+  await pick(page, 'robinson');
+  await settle(page);
+  await frames(page);
+  const sea = await mapPixel(page, CX, CY);
+  await page.evaluate(() => (window as any).__app.setBody('mars', { trip: false }));
+  expect(await app(page, '[app.body, app.wanted, app.bodyNotice]')).toEqual(['earth', 'mars', null]);
+  await page.waitForFunction(() => (window as any).__app.bodyNotice !== null);
+  expect(await app(page, '[app.body, app.wanted, app.bodyNotice]')).toEqual(['earth', 'earth', 'Mars could not be fetched']);
+  await frames(page);
+  expect(await mapPixel(page, CX, CY)).toEqual(sea);
+  // Asking for the world that is shown takes the line away.
+  await page.evaluate(() => (window as any).__app.setBody('earth', { trip: false }));
+  expect(await app(page, 'app.bodyNotice')).toBeNull();
+});
+
+test('a visit that starts on a world that cannot be fetched goes to the Earth, and says so', async ({ page }) => {
+  await open(page);
+  await world(page, 'mars');
+  await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('map-projections:prefs:v1') ?? '{}').body)).toBe('mars');
+  await page.route(/bodies\/mars/, (route) => route.abort());
+  await page.reload();
+  await page.waitForFunction(() => (window as any).__app?.bodyNotice != null);
+  expect(await app(page, '[app.body, app.wanted, app.bodyNotice]')).toEqual(['earth', 'earth', 'Mars could not be fetched']);
+  await frames(page);
+  expect((await coloursOn(page)).includes(LIGHT_STYLE.ocean)).toBe(true);
+});
+
+test('zoomed in on Mars the finer bands are fetched, and only then', async ({ page }) => {
+  const seen = marsRequests(page);
+  const fine = () => seen.filter((url) => url.includes('mars-fine')).length;
+  await open(page);
+  await pick(page, 'robinson');
+  await settle(page);
+  await world(page, 'mars');
+  await frames(page, 4);
+  expect(fine()).toBe(0);
+  await page.evaluate(() => (window as any).__app.setView({ zoom: 4, panX: 0, panY: 0 }));
+  await expect.poll(fine).toBe(1);
+  await page.waitForFunction(() => (window as any).__app.fine !== null);
+  await frames(page);
+  // What is drawn then is Mars still, from more points than the coarse bands have in the window.
+  expect(rust(await mapPixel(page, CX, CY))).toBe(true);
+  expect(await app(page, 'app.fine.bands.length')).toBe(7);
+  // And the Earth's finer coast is not what Mars is given: back on the Earth, the finer data is the Earth's own.
+  await world(page, 'earth');
+  expect(await app(page, 'app.fine === null || app.fine.bands === undefined')).toBe(true);
+});
+
+test('a circle drawn on Mars is measured on Mars', async ({ page }) => {
+  await open(page);
+  await pick(page, 'mercator');
+  await settle(page);
+  await world(page, 'mars');
+  // A circle on the globe has a radius in kilometres.
+  await page.locator('#tools [data-mode]').click();
+  await page.getByRole('button', { name: 'Circle', exact: true }).click();
+  const { state, screen } = await page.evaluate(() => {
+    const a = (window as any).__app;
+    return { state: JSON.parse(JSON.stringify(a.state)) as ProjectionState, screen: a.live.screen as ScreenTransform };
+  });
+  const whereIs = (p: LonLat) => projectPoint(compile(state), screen, p);
+  const box = (await page.locator('#map').boundingBox())!;
+  const [centre, edge] = [whereIs([0, 0]), whereIs([0, 10])];
+  await page.mouse.click(box.x + centre[0], box.y + centre[1]);
+  await page.mouse.move(box.x + edge[0], box.y + edge[1], { steps: 3 });
+  const readout = page.locator('.draw-readout');
+  await expect(readout).toBeVisible();
+  const km = Number((await readout.textContent())!.replace(/[^0-9.]/g, ''));
+  // 10 degrees of a great circle on a sphere of 3389.5 km is 592 km; on the Earth it is 1,112.
+  expect(Math.abs(km - 592)).toBeLessThan(12);
+});
