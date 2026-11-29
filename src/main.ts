@@ -6,6 +6,7 @@ import { createLocator } from './locator/locator';
 import { createDrawingToolbar } from './ui/drawingToolbar';
 import { createExportView, type ExportView } from './ui/exportView';
 import { createSidebar } from './ui/sidebar';
+import { watchTrip } from './ui/tripSkip';
 import { createLayersPanel } from './ui/layersPanel';
 import { createZoomControl } from './ui/zoomControl';
 
@@ -47,6 +48,7 @@ createLocator(find('#locator'), app, prefs.locator, (locator) => {
 });
 // With a picture being made there is no trip between worlds: the map is not what is looked at.
 createSidebar(app, find('#sidebar'), () => exportView.isOpen);
+watchTrip(app);
 // For tests.
 window.__app = app;
 window.__drawing = tools.model;

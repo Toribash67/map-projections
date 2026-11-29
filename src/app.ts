@@ -5,6 +5,8 @@ import { MorphController } from './morph/controller';
 import { buildScene, type Scene } from './morph/scene';
 import { canSlide, Slide } from './morph/slide';
 import { getDef, stops } from './projections/catalog';
+import { ACROSS, across, darkAt } from './trip/flight';
+import { discOf, globePicture, paintFlight, paintSky, type Disc } from './trip/globe';
 import { compile, stateForStop } from './projections/compile';
 import type { CompiledProjection, LonLat, ProjectionState, Stop } from './projections/types';
 import { drawScene } from './render/draw';
@@ -34,6 +36,31 @@ const REST_SHARE = 0.6;
 // How long (ms) the map has to have been still before it is painted with what is only worth painting for a map that is: see `drawScene`.
 const STILL_AFTER = 150;
 
+/**
+ * A trip between two worlds under way. The map folds into a globe, waits there until the other world's data has come, flies across
+ * to the other world's globe, and unfolds into the map it was: see `App.setBody`.
+ */
+interface Trip {
+  /** The world travelled to. */
+  to: BodyId;
+  /** The map the trip began on, or that the map was going to: the map it ends on. */
+  home: ProjectionState;
+  /** The globe it folds into and unfolds from, with `home`'s centre. */
+  globe: ProjectionState;
+  stage: 'fold' | 'wait' | 'across' | 'unfold';
+  /** What the other world is drawn from, once it has come. */
+  data: MapData | null;
+  /** When the flight across began. */
+  startedAt: number;
+  /** The two globes that are flown between, and where a globe is in its picture: made when the flight begins, and again if the window changes. */
+  flight: { pictures: [HTMLCanvasElement, HTMLCanvasElement]; disc: Disc } | null;
+}
+
+const GLOBE = stops.find((s) => s.id === 'globe')!;
+// How far the stars have moved when the flight is over, where they stay as the other world unfolds.
+const DRIFTED = across(1).drift;
+const drawingsOf = (shapes: Shape[]): GeoJSON.GeometryCollection => ({ type: 'GeometryCollection', geometries: shapes.map(shapeToGeoJSON) });
+
 /** Whether two states are the same map, number for number. */
 const sameState = (a: ProjectionState, b: ProjectionState): boolean => {
   const key = (s: ProjectionState) => JSON.stringify([s.defId, Object.entries(s.params).sort(), s.orientation.lon, s.orientation.lat, s.orientation.tilt]);
@@ -47,6 +74,8 @@ const sameState = (a: ProjectionState, b: ProjectionState): boolean => {
  *
  * A change between two maps of one definition is a slide, not a morph: the state itself moves from one to the other, and each
  * frame is the real map of the state in between, rebuilt live. While it runs, `state` is that state in between.
+ *
+ * A change of world is a trip, which has frames of its own: see `setBody` and `tripFrame`.
  *
  * This is the map as it is explored, and it has only the layers that can move with it. The finer layers of land and sea, the names
  * and the title box belong to a picture for export, which is made of the map at rest: see `createExportView`.
@@ -64,7 +93,7 @@ export class App {
   shapes: Shape[] = [];
   /** The world that is shown. */
   body: BodyId = 'earth';
-  /** The world that was asked for: the same, but while another is being fetched. */
+  /** The world that was asked for: the same, but while another is being fetched or travelled to. */
   wanted: BodyId = 'earth';
   /** Why the world asked for is not shown, until another is asked for. */
   bodyNotice: string | null = null;
@@ -83,6 +112,9 @@ export class App {
   private scene: Scene = { layers: {}, indicatrices: [] };
   // The map's colours: the theme's, for the scheme the system is in now, with those set by hand.
   private colours = styleOf(resolvePalette('auto', {}, currentScheme()));
+  // The theme's own style, before a world's ground and lines are put in it.
+  private themed = this.colours;
+  private trip: Trip | null = null;
   // The drawings of the worlds that are not shown, each put by when its world was left: they last as long as the visit.
   private readonly putBy = new Map<BodyId, Shape[]>();
   private stale = true;
@@ -120,7 +152,7 @@ export class App {
     this.layers = kept.layers ?? this.layers;
     // A visit that begins on another world begins there, with no Earth shown first: its lowest ground, until its bands have come.
     if (kept.body && kept.body !== 'earth') [this.body, this.wanted, this.data] = [kept.body, kept.body, NO_DATA];
-    this.selected = stops.find((s) => s.id === 'globe')!;
+    this.selected = GLOBE;
     this.state = stateForStop(this.selected);
     this.viewport = { width: canvas.clientWidth, height: canvas.clientHeight };
     this.controller.jumpTo(this.memberOf(this.state));
@@ -142,16 +174,21 @@ export class App {
     return this.slide !== null;
   }
 
-  /** The map at rest or in a slide, with the fit it is drawn with, or null while a morph runs. */
+  /** Whether a trip between two worlds is under way. */
+  get isTravelling(): boolean {
+    return this.trip !== null;
+  }
+
+  /** The map at rest or in a slide, with the fit it is drawn with, or null while a morph runs or a trip is under way. */
   get live(): { compiled: CompiledProjection; screen: ScreenTransform } | null {
-    if (this.controller.tick()) return null;
+    if (this.trip || this.controller.tick()) return null;
     const { compiled, screen } = this.controller.source()[0]!;
     return { compiled, screen };
   }
 
-  /** What the map shows now, as everything an export needs of it, or null while a morph, a slide or a zoom is under way: only a map at rest is exported. */
+  /** What the map shows now, as everything an export needs of it, or null while a morph, a slide, a zoom or a trip is under way: only a map at rest is exported. */
   snapshot(): MapSnapshot | null {
-    if (this.controller.tick() || this.slide || this.zoomTween) return null;
+    if (this.trip || this.controller.tick() || this.slide || this.zoomTween) return null;
     return { body: this.body, state: this.state, named: this.named(), layers: this.layers, style: this.colours, drawings: this.drawings, view: this.view, viewport: this.viewport };
   }
 
@@ -169,8 +206,9 @@ export class App {
     };
   }
 
-  /** Goes to a named projection: by a slide from a map of the same definition, by a morph from any other, or by redirecting the morph under way. */
+  /** Goes to a named projection: by a slide from a map of the same definition, by a morph from any other, or by redirecting the morph under way. Ignored during a trip. */
   select(stop: Stop): void {
+    if (this.trip) return;
     this.selected = stop;
     const conic = (defId: string) => getDef(defId).family === 'conic';
     if (conic(stop.defId) && !conic(this.state.defId)) {
@@ -188,7 +226,7 @@ export class App {
   /** Changes the map with motion, as a reset or a typed value does: a slide if the definition stays, an ordinary morph if not. Ignored while a morph runs. */
   setAnimated(patch: Partial<ProjectionState>): void {
     // Like a live change, it is ignored while a morph runs: only choosing a projection redirects one.
-    if (this.controller.tick()) return;
+    if (this.trip || this.controller.tick()) return;
     if (patch.orientation && patch.orientation.tilt !== this.state.orientation.tilt) this.tiltByHand = true;
     const next = { ...this.state, ...patch };
     // During a slide the state is the map in between, and a control changes one number of it. The rest of what the slide was going
@@ -206,7 +244,7 @@ export class App {
 
   /** Changes the map at once, with no morph. It takes over a slide where the slide is, and is ignored while a morph runs. */
   setLive(patch: Partial<ProjectionState>): void {
-    if (this.controller.tick()) return;
+    if (this.trip || this.controller.tick()) return;
     this.slide = null;
     if (patch.orientation && patch.orientation.tilt !== this.state.orientation.tilt) this.tiltByHand = true;
     this.show({ ...this.state, ...patch });
@@ -225,14 +263,14 @@ export class App {
    * going under the new view.
    */
   setView(view: View): void {
-    if (this.controller.tick()) return;
+    if (this.trip || this.controller.tick()) return;
     this.zoomTween = null;
     this.applyView(view);
   }
 
   /** Zooms by a factor about a place on the map, the middle if none is given, over a moment: for a button or a key, which have no cursor to follow. */
   zoomBy(factor: number, at: Pair = [this.viewport.width / 2, this.viewport.height / 2]): void {
-    if (this.controller.tick()) return;
+    if (this.trip || this.controller.tick()) return;
     // From where a zoom under way is going, so that two presses in a row are two steps.
     const from = this.zoomTween ? zoomAbout(this.zoomTween.from, this.viewport, this.zoomTween.at, this.zoomTween.factor) : this.view;
     this.applyView(from);
@@ -296,31 +334,91 @@ export class App {
    * Asks for a world. It is shown when its data has come, which for the Earth is at once: the map is then that world's, whole, with
    * the drawings that were made on it, and the finer data of the world that was left is forgotten. If its data does not come the
    * map stays as it is, and `bodyNotice` says why. Asking for the world that is shown takes back an asking that has not come yet.
+   *
+   * The change is a trip, unless `trip` is false or the system has been asked for less motion:
+   *
+   * 1. The map folds into the globe, by the morph it has, keeping where it is centred and easing back to the whole map. Over the
+   *    second half of that the page darkens to space. From the globe, whole, there is no fold.
+   * 2. The globe waits there until the world's data has come.
+   * 3. The view pulls back, crosses to the other world and closes in on it: two still pictures of the globes, for `ACROSS` ms.
+   * 4. The world changes, and its globe unfolds into the map that was left, as the page lightens. To the globe there is no unfolding.
+   *
+   * The projection, its parameters and its centre are the same on arrival; the zoom is not, and the map arrives whole. While it is
+   * under way nothing of the map can be changed. Asking again for the world travelled to does nothing; asking for another ends the
+   * trip (see `endTrip`), and the new asking begins from there.
    */
-  setBody(id: BodyId, _how: { trip?: boolean } = {}): void {
+  setBody(id: BodyId, how: { trip?: boolean } = {}): void {
+    if (this.trip) {
+      if (id === this.trip.to) return;
+      this.endTrip();
+    }
     if (id === this.wanted && this.bodyNotice === null) return;
     this.wanted = id;
     this.bodyNotice = null;
+    if (id !== this.body) {
+      if (how.trip !== false && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) this.startTrip(id);
+      this.fetchBody(id);
+    }
     this.notify();
-    if (id !== this.body) this.fetchBody(id);
+  }
+
+  /** Ends a trip at once: on the new world if it has come, as the map was. If it has not, on the old world as the map was, and the new one is shown with no trip when it comes. */
+  endTrip(): void {
+    const trip = this.trip;
+    if (!trip) return;
+    this.trip = null;
+    this.controller.jumpTo(this.memberOf(trip.home));
+    // In the unfolding the world has changed already.
+    if (trip.stage !== 'unfold' && trip.data) this.become(trip.to, trip.data);
+    this.invalidate();
+    this.notify();
+  }
+
+  /** Begins a trip to a world from the map as it is, or from where it is going: the fold. */
+  private startTrip(id: BodyId): void {
+    // Where a slide is going, or a morph, which the state is already.
+    const home = this.slide?.to ?? this.state;
+    const globe = stateForStop(GLOBE, home, { centreBeforeConic: this.centreBeforeConic, tiltByHand: this.tiltByHand });
+    this.slide = null;
+    this.zoomTween = null;
+    this.state = home;
+    // The maps on screen keep the view they have as they fold; the globe is whole, whatever the zoom was.
+    this.view = FIT;
+    this.trip = { to: id, home, globe, stage: 'fold', data: null, startedAt: 0, flight: null };
+    // From the globe, whole, this does nothing, and the fold is over before it has begun.
+    this.controller.morphTo(this.memberOf(globe));
+    this.invalidate();
   }
 
   /** Fetches what a world is drawn from, and shows the world when it has come, if it is still the one wanted. */
   private fetchBody(id: BodyId): void {
     loadBodyData(id, 'coarse').then(
-      (data) => this.arrive(id, data),
+      (data) => this.landed(id, data),
       () => this.lost(id),
     );
   }
 
-  /** A world's data has come. Unless another has been asked for since, the map is that world's from here on. */
+  /** A world's data has come: a trip to it can go on from the fold, and with no trip the world is shown. */
+  private landed(id: BodyId, data: MapData): void {
+    if (this.trip?.to === id) {
+      this.trip.data = data;
+      this.request();
+    } else this.arrive(id, data);
+  }
+
+  /** A world's data has come, with no trip. Unless another has been asked for since, the map is that world's from here on. */
   private arrive(id: BodyId, data: MapData): void {
     if (id !== this.wanted || (id === this.body && data === this.data)) return;
+    this.become(id, data);
+  }
+
+  /** The map is a world's from here on, drawn from this data. */
+  private become(id: BodyId, data: MapData): void {
     if (id !== this.body) {
       // Drawings belong to a world: those of the one that is left are put by, and those made on this one are taken up.
       this.putBy.set(this.body, this.shapes);
       this.shapes = this.putBy.get(id) ?? [];
-      this.drawings = { type: 'GeometryCollection', geometries: this.shapes.map(shapeToGeoJSON) };
+      this.drawings = drawingsOf(this.shapes);
       this.body = id;
       this.forgetFine();
       // The map arrives whole.
@@ -337,6 +435,12 @@ export class App {
   /** A world's data did not come. The map stays the world it is, or goes to the Earth if it had nothing yet of the world it began on. */
   private lost(id: BodyId): void {
     if (id !== this.wanted) return;
+    // A trip to it is over: the map is as it was, at once.
+    if (this.trip?.to === id) {
+      this.controller.jumpTo(this.memberOf(this.trip.home));
+      this.trip = null;
+      this.invalidate();
+    }
     const notice = `${BODIES[id].name} could not be fetched`;
     if (id === this.body) {
       this.body = 'earth';
@@ -381,7 +485,8 @@ export class App {
     const system = currentScheme();
     const palette = resolvePalette(this.theme, this.overrides, system);
     // A theme changes the page, the accent and the panels on another world, and never its ground or the lines drawn on it.
-    this.colours = bodyStyle(styleOf(palette), BODIES[this.body]);
+    this.themed = styleOf(palette);
+    this.colours = bodyStyle(this.themed, BODIES[this.body]);
     // The paper look with nothing set by hand is what the page has of its own, and follows the system by itself.
     const own = this.theme === 'auto' && Object.keys(this.overrides).length === 0;
     applyToPage(document.documentElement, own ? null : palette, chromeScheme(this.theme, system));
@@ -421,7 +526,7 @@ export class App {
 
   /** Call after replacing `shapes`. */
   invalidateGeometry(): void {
-    this.drawings = { type: 'GeometryCollection', geometries: this.shapes.map(shapeToGeoJSON) };
+    this.drawings = drawingsOf(this.shapes);
     this.invalidate();
     this.notify();
   }
@@ -493,8 +598,87 @@ export class App {
     if (!this.frameId) this.frameId = requestAnimationFrame(this.frame);
   }
 
+  /**
+   * Cuts the scene of what the controller has on screen: a morph whole and at once, a map at rest by the live cut. `fine` is the
+   * finer data to cut it from, for a map at rest that is looked at closely, of which only what the window shows is cut.
+   */
+  private build(fine: MapData | null): void {
+    const [source, target] = [this.controller.source(), this.controller.target()];
+    const maps = (target ? [...source, target] : source).map((m) => m.compiled);
+    const layers = sceneLayers(this.layers, maps, this.drawings, fine ?? this.data, BODIES[this.body]);
+    // What a map cannot show is only seen in a morph, where it folds over as it moves to its place on the other map: its ocean comes as cells too.
+    const cells = target ? capOceanLayer([...source, target]) : null;
+    if (cells) layers.capOcean = cells;
+    // Zoomed in, the indicatrices are closer together and smaller, and only those in or near the window are worked out.
+    this.scene = buildScene(layers, source, target, this.tissot && { step: indicatrixStep(this.view.zoom), viewport: this.viewport }, fine ? visibleCap(source[0]!.compiled, source[0]!.screen, this.viewport) : null);
+    this.sceneIsMorph = target !== null;
+    this.stale = false;
+  }
+
+  /**
+   * A frame of a trip. In the fold and the unfolding it is the morph's own frame on a page that darkens or lightens, with the
+   * stars; while it waits for the world, the globe on the dark page; and in the flight the dark page, the stars as they drift, and
+   * the two pictures of the globes where the view has them, with no scene cut at all.
+   */
+  private tripFrame(trip: Trip): void {
+    const { ctx, viewport } = this;
+    const background = this.themed.background;
+    if (trip.stage !== 'across') {
+      const morphing = this.controller.tick();
+      if (this.stale || (this.sceneIsMorph && !morphing)) this.build(null);
+      const t = this.controller.t();
+      const dark = trip.stage === 'fold' ? darkAt(t) : trip.stage === 'unfold' ? darkAt(1 - t) : 1;
+      paintSky(ctx, viewport, background, dark, trip.stage === 'unfold' ? DRIFTED : 0);
+      drawScene(ctx, this.scene, t, this.colours, { over: true, quick: true });
+      if (morphing) return this.request();
+      if (trip.stage === 'unfold') {
+        // It has arrived. The map is painted as a map at rest is from here on.
+        this.trip = null;
+        this.invalidate();
+        this.notify();
+        return;
+      }
+      // The fold is done. The globe stays, on the dark page, until the world has come: its coming asks for the next frame.
+      trip.stage = 'wait';
+      if (!trip.data) return;
+      trip.stage = 'across';
+      trip.startedAt = this.now();
+    }
+    const u = (this.now() - trip.startedAt) / ACROSS;
+    if (u >= 1) {
+      // The world changes, as it does with no trip, and its globe unfolds into the map that was left.
+      trip.stage = 'unfold';
+      trip.flight = null;
+      this.become(trip.to, trip.data!);
+      this.controller.jumpTo(this.memberOf(trip.globe));
+      // To the globe this does nothing, and there is no unfolding.
+      this.controller.morphTo(this.memberOf(trip.home));
+      this.stale = true;
+      return this.tripFrame(trip);
+    }
+    trip.flight ??= this.flightOf(trip);
+    paintSky(ctx, viewport, background, 1, across(u).drift);
+    paintFlight(ctx, trip.flight.pictures, trip.flight.disc, viewport, u);
+    this.request();
+  }
+
+  /** The two globes of a flight, as still pictures for the window as it is: the world that is left as the map has it, and the one travelled to as the map will. */
+  private flightOf(trip: Trip): NonNullable<Trip['flight']> {
+    const globe = this.memberOf(trip.globe);
+    const ratio = this.canvas.width / this.viewport.width;
+    const [here, there] = [BODIES[this.body], BODIES[trip.to]];
+    return {
+      pictures: [
+        globePicture(globe, this.layers, this.data, here, this.colours, this.viewport, ratio, this.drawings),
+        globePicture(globe, this.layers, trip.data!, there, bodyStyle(this.themed, there), this.viewport, ratio, drawingsOf(this.putBy.get(trip.to) ?? [])),
+      ],
+      disc: discOf(globe),
+    };
+  }
+
   private readonly frame = (): void => {
     this.frameId = 0;
+    if (this.trip) return this.tripFrame(this.trip);
     const slide = this.slide;
     if (slide) {
       const { state, done } = slide.at(this.now());
@@ -513,20 +697,11 @@ export class App {
     // When a frame with the finer coastlines began to be built, if this is one.
     let began: number | null = null;
     if (this.stale || settled) {
-      const [source, target] = [this.controller.source(), this.controller.target()];
-      const maps = (target ? [...source, target] : source).map((m) => m.compiled);
       // A map looked at closely has the finer coastlines, whether it is still or moving, so they do not come and go. A morph is cut
       // whole and at once, which they are too many for: it has the coarse ones.
-      const fine = !target && this.view.zoom >= FINE_FROM && (this.fineCost <= FINE_BUDGET || this.rested) ? this.fine : null;
+      const fine = !morphing && this.view.zoom >= FINE_FROM && (this.fineCost <= FINE_BUDGET || this.rested) ? this.fine : null;
       if (fine) began = performance.now();
-      const layers = sceneLayers(this.layers, maps, this.drawings, fine ?? this.data, BODIES[this.body]);
-      // What a map cannot show is only seen in a morph, where it folds over as it moves to its place on the other map: its ocean comes as cells too.
-      const cells = target ? capOceanLayer([...source, target]) : null;
-      if (cells) layers.capOcean = cells;
-      // Zoomed in, the indicatrices are closer together and smaller, and only those in or near the window are worked out.
-      this.scene = buildScene(layers, source, target, this.tissot && { step: indicatrixStep(this.view.zoom), viewport: this.viewport }, fine ? visibleCap(source[0]!.compiled, source[0]!.screen, this.viewport) : null);
-      this.sceneIsMorph = morphing;
-      this.stale = false;
+      this.build(fine);
     }
     const moving = morphing || this.slide !== null || this.zoomTween !== null;
     drawScene(this.ctx, this.scene, this.controller.t(), this.colours, { quick: moving || !this.atEase });
@@ -564,6 +739,8 @@ export class App {
       this.view = clampView(this.view, this.viewport);
       this.controller.resize((m) => ({ ...m, screen: this.screenFor(m.compiled) }));
       this.stale = true;
+      // The pictures of the globes in a flight are of the window as it was: they are made again for this one.
+      if (this.trip) this.trip.flight = null;
       this.notify();
     }
     if (!sized && !this.stale) return;

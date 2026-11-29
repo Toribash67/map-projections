@@ -118,6 +118,12 @@ Notes on how it might work:
 - Export: PNG is straightforward. SVG would have to embed the warped picture as an image under the vector layers.
 - Open questions: which layers stay on over it by default (coast and borders, probably in a lighter colour); whether the themes apply; night lights as a second picture.
 
+## Other worlds (Martin)
+
+**Begun (2026-11-30): part one of three.** The world is a choice for the whole app, beside the list of projections: the Earth, or Mars, drawn in seven bands of height traced from NASA's MOLA grid, in colours of its own that a theme does not change. Its layers are its height and what depends only on the sphere; its drawings are its own; a picture of it has its bands, a legend of its heights and its name, and none of the Earth's layers. Changing world is a trip: the map folds into a globe, flies across space, and unfolds on the other world into the same projection. The Moon, Venus and Mercury are part two, and the names and photographs of a world in a picture are part three. The design is `docs/superpowers/specs/2026-11-29-other-worlds-design.md`.
+
+Asked on 2026-11-29: since the Earth from space was added, could there be other worlds, like the Moon, Mars, Venus and other bodies of the solar system?
+
 ## Biomes layer (Martin)
 
 A map of the world's biomes (tundra, taiga, desert, rainforest and so on) as a layer, like the political map: filled areas in a colour each.

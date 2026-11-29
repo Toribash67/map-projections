@@ -61,6 +61,9 @@ export async function type(page: Page, name: string, text: string) {
 /** Asks for a world with no trip, and waits until it is shown and drawn. */
 export const world = async (page: Page, id: string) => {
   await page.evaluate((id) => (window as any).__app.setBody(id, { trip: false }), id);
-  await page.waitForFunction((id) => (window as any).__app.body === id, id);
+  await page.waitForFunction((id) => (window as any).__app.body === id && !(window as any).__app.isTravelling, id);
   await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
 };
+
+/** Chooses a world by its radio, as a visitor does, and does not wait for it: with motion allowed, that is the start of a trip. */
+export const travel = (page: Page, id: string) => page.locator(`[data-world="${id}"] input`).check();
