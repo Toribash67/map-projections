@@ -105,9 +105,9 @@ function compensation(c: CompiledProjection): { cos: number; sin: number } {
 }
 
 /** A region of the frame that one raw call covers: the whole sphere, or one lobe. */
-type Region = { lonMin: number; lonMax: number; latMin: number; latMax: number; lobe: number | undefined };
+export type Region = { lonMin: number; lonMax: number; latMin: number; latMax: number; lobe: number | undefined };
 
-function regions(c: CompiledProjection): Region[] {
+export function regions(c: CompiledProjection): Region[] {
   const seam = c.def.seam;
   if (seam.kind === 'lobes') return seam.lobes.map((l) => ({ ...l, lobe: l.id }));
   return [{ lonMin: -180, lonMax: 180, latMin: -90, latMax: 90, lobe: undefined }];
