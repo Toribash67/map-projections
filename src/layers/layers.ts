@@ -1,4 +1,5 @@
 import { geoGraticule } from 'd3-geo';
+import { BODIES } from '../bodies/body';
 import { BORDERS, POLITICAL } from '../data/countries';
 import { COAST, LAND } from '../data/land';
 import { RIVER_WEIGHTS } from '../data/water';
@@ -152,16 +153,25 @@ export const COARSE: MapData = { land: LAND, coast: COAST, borders: BORDERS, pol
 
 const OCEAN = { type: 'Sphere' } as unknown as GeoJSON.GeoJsonObject;
 
-// The latitude of the tropics, which is the tilt of the Earth's axis; the polar circles are as far from the poles.
-const TROPIC = 23.44;
-
 const parallel = (lat: number): LonLat[] => {
   const line: LonLat[] = [];
   for (let lon = -180; lon <= 180; lon += 2) line.push([lon, lat]);
   return line;
 };
-/** The equator, the tropics and the polar circles. */
-const REFERENCE: GeoJSON.MultiLineString = { type: 'MultiLineString', coordinates: [0, TROPIC, -TROPIC, 90 - TROPIC, TROPIC - 90].map(parallel) };
+const circles = new Map<number, GeoJSON.MultiLineString>();
+/**
+ * The reference circles of a world whose axis is tilted so many degrees: its equator, its tropics, whose latitude is the tilt, and
+ * its polar circles, as far from the poles. Where the tilt is under a degree they would lie on the equator and the poles, and the
+ * equator is drawn alone. The same object for the same tilt.
+ */
+export function referenceCircles(tilt: number): GeoJSON.MultiLineString {
+  let lines = circles.get(tilt);
+  if (!lines) {
+    lines = { type: 'MultiLineString', coordinates: (tilt < 1 ? [0] : [0, tilt, -tilt, 90 - tilt, tilt - 90]).map(parallel) };
+    circles.set(tilt, lines);
+  }
+  return lines;
+}
 
 const graticules = new Map<GraticuleStep, GeoJSON.GeoJsonObject>();
 /** Meridians and parallels every `step` degrees, the same object each time. */
@@ -224,7 +234,7 @@ export function sceneLayers(state: MapLayers | LayerState, maps: CompiledProject
   // the lines are kept outside it, and are over the sea only, as they are on land that is drawn.
   if (on.graticule && state.graticuleUnder && 'ground' in state && state.ground === 'satellite') layers.shore = data.land;
   if (on.zones && data.zones) [layers.zonesOdd, layers.zonesPart, layers.zoneLines] = [data.zones.odd, data.zones.part, data.zones.lines];
-  if (on.reference) layers.reference = REFERENCE;
+  if (on.reference) layers.reference = referenceCircles(BODIES.earth.tilt);
   if (on.dateLine && data.dateline) layers.dateLine = data.dateline;
   if (on.provinces && data.provinces) layers.provinces = data.provinces;
   if (on.plates && data.plates) layers.plates = data.plates;

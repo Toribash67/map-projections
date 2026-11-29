@@ -1,3 +1,4 @@
+import type { Body, BodyId } from '../bodies/body';
 import { BIOME_COLOURS, CLIMATE_COLOURS, faint, LABEL_EDGES } from '../theme/classes';
 import { PALETTES, type Palette, type Scheme } from '../theme/palette';
 
@@ -35,6 +36,8 @@ export type Style = {
   biomes: readonly string[];
   climate: readonly string[];
   ice: string;
+  /** The bands of height of another world above its lowest ground, the lowest first: its lowest ground is `ocean`. None on the Earth. */
+  bands: readonly string[];
   /** The wash of every other time zone, the stronger one of a zone that is not a whole hour, and the borders between zones. */
   zone: string;
   zonePart: string;
@@ -74,9 +77,11 @@ export function mix(a: string, b: string, t: number): string {
   return `#${[1, 3, 5].map((i) => channel(i).toString(16).padStart(2, '0')).join('')}`;
 }
 
+const NO_BANDS: readonly string[] = [];
+
 /** The style of the map for a palette: its colours, with the map's line widths. */
 export function styleOf(p: Palette): Style {
-  return { background: p.paper, box: p.box ?? p.paper, ocean: p.ocean, land: p.land, graticule: p.graticule, coast: p.coast, accent: p.accent, accentFill: p.accentFill, indicatrix: p.indicatrix, tint: p.tint, halo: p.halo, ink: p.ink, borders: p.borders, standard: p.standard, reference: p.reference, political: p.political, rivers: p.rivers, depth: Array.from({ length: DEPTH_STEPS }, (_, i) => mix(p.ocean, p.deep, (i + 1) / DEPTH_STEPS)), height: Array.from({ length: HEIGHT_STEPS }, (_, i) => mix(p.land, p.high, (i + 1) / HEIGHT_STEPS)), biomes: BIOME_COLOURS, climate: CLIMATE_COLOURS, ice: p.ice, zone: faint(p.ink, 0.07), zonePart: faint(p.ink, 0.15), zoneLine: faint(p.ink, 0.4), plates: p.accent, labels: p.labels, seaLabels: p.seaLabels, zoneLabels: p.ink, over: p.over, labelEdge: null, ...WIDTHS };
+  return { background: p.paper, box: p.box ?? p.paper, ocean: p.ocean, land: p.land, graticule: p.graticule, coast: p.coast, accent: p.accent, accentFill: p.accentFill, indicatrix: p.indicatrix, tint: p.tint, halo: p.halo, ink: p.ink, borders: p.borders, standard: p.standard, reference: p.reference, political: p.political, rivers: p.rivers, depth: Array.from({ length: DEPTH_STEPS }, (_, i) => mix(p.ocean, p.deep, (i + 1) / DEPTH_STEPS)), height: Array.from({ length: HEIGHT_STEPS }, (_, i) => mix(p.land, p.high, (i + 1) / HEIGHT_STEPS)), biomes: BIOME_COLOURS, climate: CLIMATE_COLOURS, ice: p.ice, bands: NO_BANDS, zone: faint(p.ink, 0.07), zonePart: faint(p.ink, 0.15), zoneLine: faint(p.ink, 0.4), plates: p.accent, labels: p.labels, seaLabels: p.seaLabels, zoneLabels: p.ink, over: p.over, labelEdge: null, ...WIDTHS };
 }
 
 const kept = new WeakMap<Style, Style>();
@@ -102,6 +107,27 @@ export function overPicture(style: Style): Style {
     kept.set(style, over);
   }
   return over;
+}
+
+const ofBody = new WeakMap<Style, Map<BodyId, Style>>();
+
+/**
+ * A style for a world, of the style a theme gives. The Earth's is the theme's. Another world brings its ground, which is its bands
+ * over the lowest of them, and the lines that are drawn on it: a theme's are chosen against its own land and sea, and a world's
+ * colours are not the theme's to change. The page, the accent and all that is in it, and the ink are the theme's still. The same
+ * style and world give the same one each time.
+ */
+export function bodyStyle(style: Style, body: Body): Style {
+  if (!body.bands || !body.lines) return style;
+  let kept = ofBody.get(style);
+  if (!kept) ofBody.set(style, (kept = new Map()));
+  let made = kept.get(body.id);
+  if (!made) {
+    const [ground, ...bands] = body.bands.colours;
+    made = { ...style, ocean: ground!, bands, graticule: body.lines.graticule, reference: body.lines.reference, standard: body.lines.standard };
+    kept.set(body.id, made);
+  }
+  return made;
 }
 
 const styles = new Map<Scheme, Style>();
