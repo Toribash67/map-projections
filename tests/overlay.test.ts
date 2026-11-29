@@ -4,7 +4,7 @@ import { DEFAULT_LAYERS, type LayerState } from '../src/layers/layers';
 import { buildLetters, buildOverlay, buildPlateOnly, drawOverlay, lettersWanted, overlayOf, overlayWanted, type Overlay, type OverlayInput } from '../src/overlay/overlay';
 import type { Rect } from '../src/plate/plate';
 import { mapSize } from '../src/screen/screen';
-import { mapStyle } from '../src/render/style';
+import { mapStyle, overPicture } from '../src/render/style';
 import { stopOf } from './stopOf';
 import { member, VIEW } from './sceneSupport';
 
@@ -34,6 +34,7 @@ function recording() {
     measureText: (text: string) => ({ width: 6 * text.length }),
     beginPath: () => {}, moveTo: () => {}, lineTo: () => {},
     fillText: (...args: (string | number)[]) => note('fillText', args),
+    strokeText: (...args: (string | number)[]) => note('strokeText', args),
     fillRect: (...args: number[]) => note('fillRect', args),
     strokeRect: (...args: number[]) => note('strokeRect', args),
     stroke: () => note('stroke', []),
@@ -112,6 +113,40 @@ describe('drawing what is over a map', () => {
     expect(ops[2]!.font).toMatch(/^italic 400 9px Jost/);
     // The turn of one letter is not left on for the next.
     expect(ops[2]!.at).toEqual([0, 0, 0]);
+  });
+
+  test('over a picture of the Earth a name has an edge under each letter, and what is on the page has none', () => {
+    const onMap = overPicture(style);
+    const { plate } = built(layers({ titleBox: true }));
+    const overlay: Overlay = {
+      marks: [],
+      labels: [
+        { kind: 'country', text: 'AB', size: 12, glyphs: [{ ch: 'A', x: 10, y: 20, angle: 0 }, { ch: 'B', x: 30, y: 25, angle: 0.5 }], discs: [] },
+        { kind: 'sea', text: 'c', size: 9, glyphs: [{ ch: 'c', x: 50, y: 60, angle: 0 }], discs: [] },
+        { kind: 'degree', text: '0°', size: 9, glyphs: [{ ch: '0', x: 70, y: 80, angle: 0 }], discs: [] },
+      ],
+      plate,
+    };
+    const { ctx, ops } = recording();
+    drawOverlay(ctx, overlay, style, onMap);
+    const letters = ops.filter((o) => o.op === 'fillText' || o.op === 'strokeText');
+    // Each letter of a name: its edge, then itself over it. The degree is beside the map, on the page, and has no edge.
+    expect(letters.slice(0, 7).map((o) => [o.op, o.args[0]])).toEqual([['strokeText', 'A'], ['fillText', 'A'], ['strokeText', 'B'], ['fillText', 'B'], ['strokeText', 'c'], ['fillText', 'c'], ['fillText', '0']]);
+    expect(letters[0]).toMatchObject({ stroke: onMap.labelEdge, width: 2, args: ['A', 10, 20] });
+    expect(letters[2]).toMatchObject({ args: ['B', 0, 0], at: [30, 25, 0.5] });
+    expect(letters[4]!.width).toBeCloseTo(1.5, 6);
+    expect([letters[1]!.fill, letters[5]!.fill, letters[6]!.fill]).toEqual([onMap.over, onMap.over, style.ink]);
+    // The title box is the page's, in the page's colours, and none of its letters is edged.
+    const box = ops.filter((o) => o.op === 'fillRect');
+    expect(box.map((o) => o.fill)).toEqual([style.box]);
+    expect(letters.slice(7).every((o) => o.op === 'fillText' && o.fill === style.ink)).toBe(true);
+    expect(letters.length).toBeGreaterThan(8);
+  });
+
+  test('on a map that is drawn no letter has an edge', () => {
+    const { ctx, ops } = recording();
+    drawOverlay(ctx, { marks: [], labels: [{ kind: 'country', text: 'A', size: 12, glyphs: [{ ch: 'A', x: 10, y: 20, angle: 0 }], discs: [] }], plate: { frame: null, frameWidth: 1, hairline: 1, box: null, legend: null, credit: null } }, style);
+    expect(ops.map((o) => o.op)).toEqual(['fillText']);
   });
 
   test('the frame is a line in the page\'s ink, and the box is the page\'s colour with its lines lettered about its middle', () => {

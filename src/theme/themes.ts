@@ -17,7 +17,7 @@ export const THEME_NAMES: Record<ThemeId, string> = {
 };
 
 /** The colours of the map that can be set by hand, over the theme's. */
-export type ColourKey = 'ocean' | 'deep' | 'land' | 'high' | 'ice' | 'coast' | 'rivers' | 'graticule' | 'borders' | 'labels' | 'seaLabels' | 'accent' | 'paper' | 'box';
+export type ColourKey = 'ocean' | 'deep' | 'land' | 'high' | 'ice' | 'coast' | 'rivers' | 'graticule' | 'borders' | 'labels' | 'seaLabels' | 'over' | 'accent' | 'paper' | 'box';
 export const COLOUR_NAMES: [ColourKey, string][] = [
   ['ocean', 'Sea'],
   ['deep', 'Deep sea'],
@@ -30,12 +30,16 @@ export const COLOUR_NAMES: [ColourKey, string][] = [
   ['borders', 'Borders'],
   ['labels', 'Names'],
   ['seaLabels', 'Sea names'],
+  ['over', 'Over the picture'],
   ['accent', 'Accent'],
   ['paper', 'Background'],
   ['box', 'Title box'],
 ];
-/** The colours of what only a picture for export has: the depths of the sea, the heights of the land, ice, the rivers and the names. */
-export const PRINT_COLOURS: readonly ColourKey[] = ['deep', 'high', 'ice', 'rivers', 'labels', 'seaLabels', 'box'];
+/**
+ * The colours of what only a picture for export has: the depths of the sea, the heights of the land, ice, the rivers and the names;
+ * and the one colour of its lines and names where it lies on a picture of the Earth.
+ */
+export const PRINT_COLOURS: readonly ColourKey[] = ['deep', 'high', 'ice', 'rivers', 'labels', 'seaLabels', 'over', 'box'];
 export type Overrides = Partial<Record<ColourKey, string>>;
 
 /** A school atlas: a pale blue sea, cream land, and countries in clear pastels, with brown borders. */
@@ -82,6 +86,7 @@ const BLUEPRINT: Palette = {
   labels: '#ffffff',
   seaLabels: '#a8c8e4',  high: '#9fc4e4',
   ice: '#dcecf8',
+  over: '#ffffff',
 };
 
 /** For paper: a white sea and page, land a shade off white, black coasts, and one red accent. Its countries are in pale tints, which print as light greys. */
@@ -169,6 +174,7 @@ const PARCHMENT: Palette = {
   labels: '#2e241a',
   seaLabels: '#35555a',  high: '#a47f52',
   ice: '#fbf6e8',
+  over: '#ffffff',
 };
 
 /** Cool and grey: a slate-blue sea and stone land on a grey page, with countries in muted sand, sage, clay and lavender. */
@@ -199,6 +205,7 @@ const SLATE: Palette = {
   labels: '#1c262d',
   seaLabels: '#1f4258',  high: '#8d8a76',
   ice: '#f4f6f3',
+  over: '#ffffff',
 };
 
 /** Green and earthy: a soft teal sea and olive land on a lichen page, with countries in straw, leaf, clay and heather. */
@@ -229,6 +236,7 @@ const MOSS: Palette = {
   labels: '#222a1e',
   seaLabels: '#254f55',  high: '#8f8757',
   ice: '#f3f4ea',
+  over: '#ffffff',
 };
 
 const FIXED: Record<Exclude<ThemeId, 'auto'>, { palette: Palette; chrome: Scheme }> = {

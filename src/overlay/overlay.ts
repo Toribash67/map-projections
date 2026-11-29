@@ -86,8 +86,12 @@ export function buildOverlay(input: OverlayInput, measure: OverlayMeasure, seas:
   return overlayOf(buildLetters(input, measure, seas, land, world), buildPlateOnly(input, measure).plate, buildOverlayMarks(input, world));
 }
 
-/** The colour a kind of label is lettered in: the degrees and the hours in the page's ink, like the frame; the seas in their own; the rest in the names'. */
-export const labelColour = (kind: Label['kind'], style: Style): string => (kind === 'sea' ? style.seaLabels : kind === 'degree' || kind === 'zone' ? style.ink : style.labels);
+/** The colour a kind of label is lettered in: the degrees in the page's ink, like the frame; the hours and the seas in their own; the rest in the names'. */
+// How wide the edge round a letter is, where it has one, of the letter's size.
+const EDGE = 1 / 6;
+/** Whether a kind of label is on the map, and so has an edge where names have: the degrees are beside it, on the page. */
+const onMapKind = (kind: Label['kind']): boolean => kind !== 'degree';
+export const labelColour = (kind: Label['kind'], style: Style): string => (kind === 'sea' ? style.seaLabels : kind === 'degree' ? style.ink : kind === 'zone' ? style.zoneLabels : style.labels);
 
 /** The colour of a mark: a place of people or a peak in the names' colour, and what is of the plates in theirs. */
 const markColour = (kind: Mark['kind'], style: Style): string => (kind === 'volcano' || kind === 'quake' ? style.plates : style.labels);
@@ -192,26 +196,39 @@ function drawLine(ctx: CanvasRenderingContext2D, line: NonNullable<Plate['credit
 /**
  * Draws an overlay on the canvas, over the scene. The context's transform maps the overlay's own pixels to the canvas, and is left
  * as it was found. Each letter is drawn at its own place and turn, as the canvas cannot set text along a curve.
+ *
+ * `style` is the page's, for the frame, the title box and the legend. `onMap` is the style of what is on the map itself, the names
+ * and the marks, where that is another: on a picture of the Earth (see `overPicture`), where each letter has an edge under it.
  */
-export function drawOverlay(ctx: CanvasRenderingContext2D, { labels, marks, plate }: Overlay, style: Style): void {
+export function drawOverlay(ctx: CanvasRenderingContext2D, { labels, marks, plate }: Overlay, style: Style, onMap: Style = style): void {
   ctx.globalAlpha = 1;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
-  for (const mark of marks) drawMark(ctx, mark, style);
+  for (const mark of marks) drawMark(ctx, mark, onMap);
   for (const label of labels) {
-    if (label.mark) drawMark(ctx, label.mark, style);
+    if (label.mark) drawMark(ctx, label.mark, onMap);
     const { weight, style: slope } = faceOf(label.kind);
     ctx.font = fontOf(weight, slope, label.size);
-    ctx.fillStyle = labelColour(label.kind, style);
+    ctx.fillStyle = labelColour(label.kind, onMap);
+    const edge = onMapKind(label.kind) ? onMap.labelEdge : null;
+    if (edge) {
+      ctx.strokeStyle = edge;
+      ctx.lineWidth = label.size * EDGE;
+      ctx.lineJoin = 'round';
+    }
+    const letter = (ch: string, x: number, y: number) => {
+      if (edge) ctx.strokeText(ch, x, y);
+      ctx.fillText(ch, x, y);
+    };
     for (const { ch, x, y, angle } of label.glyphs) {
       if (angle === 0) {
-        ctx.fillText(ch, x, y);
+        letter(ch, x, y);
         continue;
       }
       ctx.save();
       ctx.translate(x, y);
       ctx.rotate(angle);
-      ctx.fillText(ch, 0, 0);
+      letter(ch, 0, 0);
       ctx.restore();
     }
   }
@@ -270,26 +287,29 @@ function markToSvg(mark: Mark, style: Style): string {
  * edited, with a place and a turn for every letter, so it is set as the canvas sets it. `fontCss` is the typeface as style rules,
  * for the drawing to carry with it; empty, the drawing asks for the typeface by name and takes what it is given.
  */
-export function overlayToSvg({ labels, marks, plate }: Overlay, style: Style, fontCss: string): string[] {
+export function overlayToSvg({ labels, marks, plate }: Overlay, style: Style, fontCss: string, onMap: Style = style): string[] {
   const out: string[] = [];
   const family = `font-family="${escaped(FONT_STACK)}"`;
   for (const [kind, id] of [['quake', 'earthquakes'], ['volcano', 'volcanoes']] as const) {
     const ofKind = marks.filter((mark) => mark.kind === kind);
-    if (ofKind.length > 0) out.push(`<g id="${id}">`, ...ofKind.map((mark) => markToSvg(mark, style)), '</g>');
+    if (ofKind.length > 0) out.push(`<g id="${id}">`, ...ofKind.map((mark) => markToSvg(mark, onMap)), '</g>');
   }
   for (const [kind, id] of GROUPS) {
     const ofKind = labels.filter((label) => label.kind === kind);
     if (ofKind.length === 0) continue;
     const { weight, style: slope } = faceOf(kind);
-    out.push(`<g id="${id}" ${family} font-weight="${weight}"${slope === 'italic' ? ' font-style="italic"' : ''} ${paint('fill', labelColour(kind, style))}>`);
+    // An edge round each letter, under the letter: the mark of a place has none of it.
+    const edge = onMapKind(kind) ? onMap.labelEdge : null;
+    const edged = edge ? ` ${paint('stroke', edge)} stroke-linejoin="round" paint-order="stroke"` : '';
+    out.push(`<g id="${id}" ${family} font-weight="${weight}"${slope === 'italic' ? ' font-style="italic"' : ''} ${paint('fill', labelColour(kind, onMap))}${edged}>`);
     for (const label of ofKind) {
-      if (label.mark) out.push(markToSvg(label.mark, style));
+      if (label.mark) out.push(edge ? `<g stroke="none" paint-order="normal">${markToSvg(label.mark, onMap)}</g>` : markToSvg(label.mark, onMap));
       // A place for every character, the spaces too: a space has the place of the letter after it.
       const places: typeof label.glyphs = [];
       let g = 0;
       for (const ch of label.text) places.push(label.glyphs[ch === ' ' ? g : g++] ?? label.glyphs.at(-1)!);
       const list = (of: (glyph: (typeof places)[number]) => number) => places.map((glyph) => n(of(glyph))).join(' ');
-      out.push(`<text font-size="${n(label.size)}" x="${list((p) => p.x)}" y="${list((p) => p.y)}" rotate="${list((p) => (p.angle * 180) / Math.PI)}">${escaped(label.text)}</text>`);
+      out.push(`<text font-size="${n(label.size)}"${edge ? ` stroke-width="${n(label.size * EDGE)}"` : ''} x="${list((p) => p.x)}" y="${list((p) => p.y)}" rotate="${list((p) => (p.angle * 180) / Math.PI)}">${escaped(label.text)}</text>`);
     }
     out.push('</g>');
   }

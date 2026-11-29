@@ -42,6 +42,8 @@ export type Palette = {
   ice: string;
   // The title box and the legend, where they are not the page's own colour.
   box?: string;
+  // The lines and the names of a picture that lies on a picture of the Earth, where the theme's own would be lost.
+  over: string;
 };
 export type Scheme = 'light' | 'dark';
 
@@ -72,6 +74,7 @@ export const LIGHT: Palette = {
   deep: '#9db9c9',
   labels: '#2b3a44',
   seaLabels: '#4f7389',
+  over: '#ffffff',
   high: '#a9825c',
   ice: '#ffffff',
 };
@@ -108,6 +111,7 @@ export const DARK: Palette = {
   deep: '#0a121a',
   labels: '#eef2f4',
   seaLabels: '#8fb3cc',
+  over: '#ffffff',
   high: '#b3a182',
   ice: '#d5e1e8',
 };

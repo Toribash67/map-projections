@@ -76,3 +76,9 @@ export const CLIMATE_NAMES: readonly string[] = [
 
 /** A colour as '#rrggbb', see-through: `alpha` of it. */
 export const faint = (colour: string, alpha: number): string => `rgba(${[1, 3, 5].map((i) => parseInt(colour.slice(i, i + 2), 16)).join(', ')}, ${alpha})`;
+
+/**
+ * The edge round each letter of a name that is written over a picture of the Earth, under the letter: dark round letters that are
+ * light and light round letters that are dark, and see-through, so that it is a shade on the picture and not a band across it.
+ */
+export const LABEL_EDGES = { dark: 'rgba(0, 0, 0, 0.6)', light: 'rgba(255, 255, 255, 0.6)' } as const;

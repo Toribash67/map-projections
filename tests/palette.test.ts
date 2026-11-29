@@ -5,7 +5,7 @@ import drawSource from '../src/render/draw.ts?raw';
 import locatorSource from '../src/locator/locator.ts?raw';
 import styleSource from '../src/render/style.ts?raw';
 import styleCss from '../src/style.css?raw';
-import { mapStyle, mix, styleOf } from '../src/render/style';
+import { mapStyle, mix, overPicture, styleOf } from '../src/render/style';
 import { chromeScheme, resolvePalette, THEME_NAMES, type ThemeId } from '../src/theme/themes';
 import { DARK, LIGHT, paletteCss, SCHEMES, themeColors, type Palette } from '../src/theme/palette';
 import { currentScheme, watchScheme } from '../src/theme/scheme';
@@ -47,8 +47,8 @@ describe('the palette', () => {
   test('light mode has the colours it had before there was a dark mode, and a darker red for text', () => {
     // The indicatrix's own fill came with its losing its outline.
     // And the layers that came later have colours of their own.
-    const { accentText, indicatrix, borders, standard, reference, political, rivers, deep, labels, seaLabels, high, ice, ...rest } = LIGHT;
-    expect([borders, standard, reference, rivers, deep, labels, seaLabels, high, ice].every((c) => typeof c === 'string')).toBe(true);
+    const { accentText, indicatrix, borders, standard, reference, political, rivers, deep, labels, seaLabels, high, ice, over, ...rest } = LIGHT;
+    expect([borders, standard, reference, rivers, deep, labels, seaLabels, high, ice, over].every((c) => typeof c === 'string')).toBe(true);
     expect(political).toHaveLength(5);
     expect(indicatrix).toBe('rgba(217, 71, 43, 0.34)');
     expect(rest).toEqual(LIGHT_BEFORE);
@@ -298,5 +298,34 @@ describe('themes', () => {
     expect([style.background, style.ocean, style.land, style.coast, style.borders, style.political]).toEqual([p.paper, p.ocean, '#123456', p.coast, p.borders, p.political]);
     expect(style.coastWidth).toBe(mapStyle('light').coastWidth);
     expect(styleOf(LIGHT)).toEqual(mapStyle('light'));
+  });
+});
+
+describe('over a picture of the Earth', () => {
+  const atlas = styleOf(resolvePalette('atlas', {}, 'light'));
+
+  test('the lines and the names are one colour, and the accent and the page are their own', () => {
+    const s = overPicture(styleOf(resolvePalette('atlas', { over: '#ffee00' }, 'light')));
+    for (const key of ['coast', 'borders', 'rivers', 'reference', 'standard', 'labels', 'seaLabels', 'zoneLabels'] as const) expect(s[key], key).toBe('#ffee00');
+    // The graticule and the time zones are in it too, and fainter, as they are in a theme: they lie over everything, and are not to be a net over it.
+    expect([s.graticule, s.zoneLine, s.zone, s.zonePart]).toEqual(['rgba(255, 238, 0, 0.35)', 'rgba(255, 238, 0, 0.45)', 'rgba(255, 238, 0, 0.07)', 'rgba(255, 238, 0, 0.15)']);
+    for (const key of ['accent', 'accentFill', 'indicatrix', 'plates', 'ink', 'box', 'background'] as const) expect(s[key], key).toBe(atlas[key]);
+    // The widths are as they were.
+    expect(s.coastWidth).toBe(atlas.coastWidth);
+  });
+
+  test('a name has an edge of the other lightness: dark under light letters, light under dark', () => {
+    expect(overPicture(styleOf(resolvePalette('atlas', { over: '#ffee00' }, 'light'))).labelEdge).toBe('rgba(0, 0, 0, 0.6)');
+    expect(overPicture(styleOf(resolvePalette('atlas', { over: '#102030' }, 'light'))).labelEdge).toBe('rgba(255, 255, 255, 0.6)');
+  });
+
+  test('a map that is drawn has no edge to its names, and its hours are in the ink', () => {
+    expect(atlas.labelEdge).toBeNull();
+    expect(atlas.zoneLabels).toBe(atlas.ink);
+  });
+
+  test('every theme has a colour for it, white unless it is set', () => {
+    for (const theme of Object.keys(THEME_NAMES) as ThemeId[]) for (const scheme of SCHEMES) expect(resolvePalette(theme, {}, scheme).over, theme).toBe('#ffffff');
+    expect(overPicture(atlas).coast).toBe('#ffffff');
   });
 });

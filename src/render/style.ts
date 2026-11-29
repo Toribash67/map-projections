@@ -1,4 +1,4 @@
-import { BIOME_COLOURS, CLIMATE_COLOURS, faint } from '../theme/classes';
+import { BIOME_COLOURS, CLIMATE_COLOURS, faint, LABEL_EDGES } from '../theme/classes';
 import { PALETTES, type Palette, type Scheme } from '../theme/palette';
 
 /** Colours, and line widths in CSS pixels. */
@@ -41,9 +41,14 @@ export type Style = {
   zoneLine: string;
   /** The boundaries of the tectonic plates, and what is marked along them: volcanoes and earthquakes. */
   plates: string;
-  /** The lettering of countries and of seas. */
+  /** The lettering of countries and of seas, and of the hours of the time zones, which are written on the map. */
   labels: string;
   seaLabels: string;
+  zoneLabels: string;
+  /** The one colour of the lines and names of a picture that lies on a picture of the Earth: see `overPicture`. */
+  over: string;
+  /** An edge round each letter of a name on the map, under the letter, or null for none. */
+  labelEdge: string | null;
   graticuleWidth: number;
   coastWidth: number;
   drawingWidth: number;
@@ -71,7 +76,32 @@ export function mix(a: string, b: string, t: number): string {
 
 /** The style of the map for a palette: its colours, with the map's line widths. */
 export function styleOf(p: Palette): Style {
-  return { background: p.paper, box: p.box ?? p.paper, ocean: p.ocean, land: p.land, graticule: p.graticule, coast: p.coast, accent: p.accent, accentFill: p.accentFill, indicatrix: p.indicatrix, tint: p.tint, halo: p.halo, ink: p.ink, borders: p.borders, standard: p.standard, reference: p.reference, political: p.political, rivers: p.rivers, depth: Array.from({ length: DEPTH_STEPS }, (_, i) => mix(p.ocean, p.deep, (i + 1) / DEPTH_STEPS)), height: Array.from({ length: HEIGHT_STEPS }, (_, i) => mix(p.land, p.high, (i + 1) / HEIGHT_STEPS)), biomes: BIOME_COLOURS, climate: CLIMATE_COLOURS, ice: p.ice, zone: faint(p.ink, 0.07), zonePart: faint(p.ink, 0.15), zoneLine: faint(p.ink, 0.4), plates: p.accent, labels: p.labels, seaLabels: p.seaLabels, ...WIDTHS };
+  return { background: p.paper, box: p.box ?? p.paper, ocean: p.ocean, land: p.land, graticule: p.graticule, coast: p.coast, accent: p.accent, accentFill: p.accentFill, indicatrix: p.indicatrix, tint: p.tint, halo: p.halo, ink: p.ink, borders: p.borders, standard: p.standard, reference: p.reference, political: p.political, rivers: p.rivers, depth: Array.from({ length: DEPTH_STEPS }, (_, i) => mix(p.ocean, p.deep, (i + 1) / DEPTH_STEPS)), height: Array.from({ length: HEIGHT_STEPS }, (_, i) => mix(p.land, p.high, (i + 1) / HEIGHT_STEPS)), biomes: BIOME_COLOURS, climate: CLIMATE_COLOURS, ice: p.ice, zone: faint(p.ink, 0.07), zonePart: faint(p.ink, 0.15), zoneLine: faint(p.ink, 0.4), plates: p.accent, labels: p.labels, seaLabels: p.seaLabels, zoneLabels: p.ink, over: p.over, labelEdge: null, ...WIDTHS };
+}
+
+const kept = new WeakMap<Style, Style>();
+
+/**
+ * A style for what is drawn on a picture of the Earth, of the style it would have on a map that is drawn. A theme's lines and names
+ * are chosen against its own land and sea, and on desert, forest, ice and deep water are lost by turns. So they are all one colour,
+ * the style's `over`; and each letter of a name has an edge round it of the other lightness, dark round light letters, so that it
+ * reads on snow and on sea alike.
+ *
+ * The accent is as it was, with all that is in it: drawings, indicatrices, the plates and what is marked along them. So is what is
+ * on the page and not on the picture: the ink of the frame, the title box, the legend and the degrees. The same style gives the
+ * same one each time.
+ */
+export function overPicture(style: Style): Style {
+  let over = kept.get(style);
+  if (!over) {
+    const c = style.over;
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16) / 255);
+    const light = 0.2126 * r! + 0.7152 * g! + 0.0722 * b! > 0.5;
+    // The graticule and the time zones lie over everything, and are fainter, as they are in a theme: a net of full lines would hide the Earth.
+    over = { ...style, coast: c, borders: c, rivers: c, reference: c, standard: c, labels: c, seaLabels: c, zoneLabels: c, graticule: faint(c, 0.35), zoneLine: faint(c, 0.45), zone: faint(c, 0.07), zonePart: faint(c, 0.15), labelEdge: light ? LABEL_EDGES.dark : LABEL_EDGES.light };
+    kept.set(style, over);
+  }
+  return over;
 }
 
 const styles = new Map<Scheme, Style>();

@@ -1,12 +1,12 @@
 import { describe, expect, test } from 'vitest';
 import { shapeToGeoJSON, type Shape } from '../src/drawing/model';
-import { sceneToSvg } from '../src/export/svg';
+import { n, sceneToSvg } from '../src/export/svg';
 import { LAND } from '../src/data/land';
 import { buildOverlay, overlayToSvg } from '../src/overlay/overlay';
 import { stopOf } from './stopOf';
 import { DEFAULT_LAYERS, DRAW_ORDER, sceneLayers } from '../src/layers/layers';
 import { buildScene } from '../src/morph/scene';
-import { mapStyle } from '../src/render/style';
+import { mapStyle, overPicture } from '../src/render/style';
 import { member, ringsOf, VIEW } from './sceneSupport';
 
 const STYLE = mapStyle('light');
@@ -146,6 +146,24 @@ describe('what is over a map, as SVG', () => {
   test('with nothing over the map there is nothing, and a drawing without it is as it always was', () => {
     expect(overlayToSvg({ labels: [], marks: [], plate: { frame: null, frameWidth: 1, hairline: 1, box: null, legend: null, credit: null } }, STYLE, 'x')).toEqual([]);
     expect(sceneToSvg(scene, STYLE, VIEW, { background: STYLE.background, lineScale: 1 }, [])).toBe(svg);
+  });
+
+  test('over a picture of the Earth the names are edged, under their letters, and what is on the page is not', () => {
+    const onMap = overPicture(STYLE);
+    const edged = overlayToSvg(overlay, STYLE, '', onMap).join('\n');
+    const names = edged.match(/<g id="names"[^>]*>/)![0];
+    expect(names).toContain(`fill="${onMap.over}"`);
+    expect(names).toContain('stroke="rgb(0,0,0)" stroke-opacity="0.6"');
+    expect(names).toContain('stroke-linejoin="round"');
+    expect(names).toContain('paint-order="stroke"');
+    // The width of the edge is a sixth of each name's own size.
+    const brazil = overlay.labels.find((one) => one.text === 'BRAZIL')!;
+    expect(edged).toMatch(new RegExp(`<text font-size="[\\d.]+" stroke-width="${n(brazil.size / 6)}"[^>]*>BRAZIL</text>`));
+    for (const id of ['degrees', 'credit']) expect(edged.match(new RegExp(`<[a-z]+ id="${id}"[^>]*>`))?.[0] ?? '').not.toContain('paint-order');
+    expect(edged.match(/<g id="degrees"[^>]*>/)![0]).toContain(`fill="${STYLE.ink}"`);
+    // And none of it on a map that is drawn.
+    expect(text).not.toContain('paint-order');
+    expect(text).not.toContain('stroke-width="' + n(brazil.size / 6) + '"');
   });
 
   test('the parts go in before the drawing ends, and it is still well formed', () => {

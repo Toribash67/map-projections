@@ -5,7 +5,7 @@ import { buildScene, type Scene } from '../morph/scene';
 import { compile, matchStop } from '../projections/compile';
 import type { CompiledProjection, ProjectionState } from '../projections/types';
 import { drawScene } from '../render/draw';
-import type { Style } from '../render/style';
+import { overPicture, type Style } from '../render/style';
 import { paddingFor } from '../plate/plate';
 import { computeScreen, mapSize, type ScreenTransform, type Viewport } from '../screen/screen';
 import { applyView, type View } from '../screen/view';
@@ -152,6 +152,9 @@ export const DETAIL_LINES: Record<Detail, number> = { '110m': 1, '50m': 0.75, '1
 /** How many times as wide as on the map every line of a picture is: as the picture is larger, by the detail it has, and by the weight chosen for it. */
 export const lineScaleOf = (snap: Snapshot, opts: ExportOptions, { lineScale }: Placed): number => lineScale * DETAIL_LINES[opts.detail] * snap.layers.lineWeight;
 
+/** The style of what is on the map of a picture: the picture's own, or on a picture of the Earth the one for that. See `overPicture`. */
+export const onMapStyle = (snap: Snapshot): Style => (snap.layers.ground === 'satellite' ? overPicture(snap.style) : snap.style);
+
 /** The colour behind the map, or null for none. */
 const backgroundOf = (snap: Snapshot, opts: ExportOptions): string | null => (opts.background === 'transparent' ? null : snap.style.background);
 
@@ -174,11 +177,11 @@ export function probeCanvas(size: Viewport): HTMLCanvasElement {
 }
 
 /** The picture as PNG. */
-function toPng(scene: Scene, size: Viewport, lineScale: number, style: Style, background: string | null, overlay: Overlay | null, ground: GroundPicture | null): Promise<Blob> {
+function toPng(scene: Scene, size: Viewport, lineScale: number, style: Style, onMap: Style, background: string | null, overlay: Overlay | null, ground: GroundPicture | null): Promise<Blob> {
   const canvas = probeCanvas(size);
   const ctx = canvas.getContext('2d')!;
-  drawScene(ctx, scene, 0, style, { lineScale, background, ground: ground?.canvas });
-  if (overlay) drawOverlay(ctx, overlay, style);
+  drawScene(ctx, scene, 0, onMap, { lineScale, background, ground: ground?.canvas });
+  if (overlay) drawOverlay(ctx, overlay, style, onMap);
   return new Promise((resolve, reject) => canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new ExportTooLarge())), 'image/png'));
 }
 
@@ -187,11 +190,12 @@ export async function blobOf(snap: Snapshot, opts: ExportOptions, exported: Expo
   const { scene, size } = exported;
   const background = backgroundOf(snap, opts);
   const lineScale = lineScaleOf(snap, opts, exported);
+  const onMap = onMapStyle(snap);
   if (opts.format === 'svg') {
-    const over = overlay ? overlayToSvg(overlay, snap.style, await fontFaceCss()) : [];
-    return new Blob([sceneToSvg(scene, snap.style, size, { background, lineScale }, over)], { type: 'image/svg+xml' });
+    const over = overlay ? overlayToSvg(overlay, snap.style, await fontFaceCss(), onMap) : [];
+    return new Blob([sceneToSvg(scene, onMap, size, { background, lineScale }, over)], { type: 'image/svg+xml' });
   }
-  return toPng(scene, size, lineScale, snap.style, background, overlay, exported.ground);
+  return toPng(scene, size, lineScale, snap.style, onMap, background, overlay, exported.ground);
 }
 
 /** The map as a file, worked out from nothing. Rejects with `ExportTooLarge` when the picture cannot be made at this size. */
