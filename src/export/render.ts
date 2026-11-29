@@ -1,5 +1,5 @@
 import type { Detail } from '../data/detail';
-import { pictureLayers, sceneLayers, type LayerState, type MapLayers, type PrintLayers } from '../layers/layers';
+import { grounded, pictureLayers, sceneLayers, type LayerState, type MapLayers, type PrintLayers } from '../layers/layers';
 import { loadMapData, loadPictureData, withPictureData } from '../layers/mapData';
 import { buildScene, type Scene } from '../morph/scene';
 import { compile, matchStop } from '../projections/compile';
@@ -50,8 +50,8 @@ export interface Snapshot {
 /** What the app shows now: a snapshot with the map's own layers and none of print's. */
 export type MapSnapshot = Omit<Snapshot, 'layers'> & { layers: MapLayers };
 
-/** The picture of a map as the app shows it, with what print adds to it. */
-export const pictureOf = (map: MapSnapshot, print: PrintLayers): Snapshot => ({ ...map, layers: pictureLayers(map.layers, print) });
+/** The picture of a map as the app shows it, with what print adds to it, on the ground chosen for it: see `grounded`. */
+export const pictureOf = (map: MapSnapshot, print: PrintLayers): Snapshot => ({ ...map, layers: grounded(pictureLayers(map.layers, print)) });
 
 /** The canvas could not be made, or could not be drawn on: it is larger than this browser allows. */
 export class ExportTooLarge extends Error {

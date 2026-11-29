@@ -27,6 +27,10 @@ export type PrintLayerId =
  */
 export type Cover = 'none' | 'height' | 'biomes' | 'climate';
 export const COVERS: readonly Cover[] = ['none', 'height', 'biomes', 'climate'];
+/** What a picture lies on: the sea and the land as they are drawn, or a picture of the Earth from space, warped as the map is. */
+export type Ground = 'drawn' | 'satellite';
+export const GROUNDS: readonly Ground[] = ['drawn', 'satellite'];
+export const GROUND_NAMES: Record<Ground, string> = { drawn: 'Drawn', satellite: 'Satellite' };
 /** Everything a picture can show or hide. */
 export type LayerId = MapLayerId | PrintLayerId;
 export type GraticuleStep = 10 | 15 | 30;
@@ -50,6 +54,7 @@ export interface MapLayers {
 /** What a picture for export has over the map's own layers: which of them, what its land is coloured by, how heavy its lines are, how small a name may be, what the title box says, and where it and the legend sit. */
 export interface PrintLayers {
   on: Record<PrintLayerId, boolean>;
+  ground: Ground;
   cover: Cover;
   /** How many times as wide every line is as on the map: the coast, the borders, the rivers, the graticule and the rest. */
   lineWeight: number;
@@ -80,6 +85,7 @@ export const DEFAULT_PRINT: PrintLayers = {
     // The legend is on, and is there only when the picture has something to explain.
     legend: true, frame: false, titleBox: false,
   },
+  ground: 'drawn',
   cover: 'none',
   lineWeight: 1,
   smallestName: 4,
@@ -93,6 +99,20 @@ export const DEFAULT_PRINT: PrintLayers = {
 export const pictureLayers = (map: MapLayers, print: PrintLayers): LayerState => ({ ...map, ...print, on: { ...map.on, ...print.on } });
 
 export const DEFAULT_LAYERS: LayerState = pictureLayers(DEFAULT_MAP_LAYERS, DEFAULT_PRINT);
+
+/** The layers a picture of the Earth takes the place of, besides what colours the land: every fill of land and sea. They would hide it. */
+export const UNDER_GROUND: readonly LayerId[] = ['land', 'political', 'depth', 'lakes', 'ice'];
+
+/**
+ * The layers a picture really has on the ground chosen for it. On a picture of the Earth the fills are off and the land is not
+ * coloured, whatever was chosen: what was chosen is kept as it is, for when the ground is drawn again. Drawn, they are as given.
+ */
+export function grounded(layers: LayerState): LayerState {
+  if (layers.ground !== 'satellite') return layers;
+  const on = { ...layers.on };
+  for (const id of UNDER_GROUND) on[id] = false;
+  return { ...layers, on, cover: 'none' };
+}
 
 /** The layers of the map itself in the order they are listed for choosing, with what each is called. */
 export const LAYER_NAMES: [MapLayerId, string][] = [

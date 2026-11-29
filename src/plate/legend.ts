@@ -50,8 +50,9 @@ export function legendSections({ on, cover }: LayerState): LegendSection[] {
  * Whose data a picture is made of, Natural Earth's first: the coast and the countries are always its. Two of the others ask to be
  * named wherever their data is shown, and say so with their licence.
  */
-export function sourcesOf({ on, cover }: LayerState): string[] {
+export function sourcesOf({ on, cover, ground }: LayerState): string[] {
   const sources = ['Natural Earth'];
+  if (ground === 'satellite') sources.push('NASA Blue Marble');
   if (cover === 'height') sources.push('NOAA ETOPO5');
   if (cover === 'biomes') sources.push('RESOLVE Ecoregions 2017 (CC BY 4.0)');
   if (cover === 'climate') sources.push('Beck et al. 2018 (CC BY 4.0)');

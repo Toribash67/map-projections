@@ -21,7 +21,7 @@ describe('preferences', () => {
       theme: 'blueprint',
       overrides: { ocean: '#102030', accent: '#AABBCC' },
       layers: { on: { ...DEFAULT_MAP_LAYERS.on, political: true, coast: false, tissot: true }, graticuleStep: 30, graticuleUnder: true },
-      print: { on: { ...DEFAULT_PRINT.on, rivers: true, countryNames: true, titleBox: true, plates: true, legend: false }, cover: 'biomes', lineWeight: 0.5, smallestName: 3, title: 'Ma carte', subtitle: 'for the hall', corner: 'bl', legendCorner: 'tm' },
+      print: { on: { ...DEFAULT_PRINT.on, rivers: true, countryNames: true, titleBox: true, plates: true, legend: false }, ground: 'satellite', cover: 'biomes', lineWeight: 0.5, smallestName: 3, title: 'Ma carte', subtitle: 'for the hall', corner: 'bl', legendCorner: 'tm' },
       locator: { surface: false, collapsed: true },
       drawMode: 'globe',
     };
@@ -52,6 +52,10 @@ describe('preferences', () => {
     const read = (print: unknown) => loadPrefs(stored({ print })).print;
     expect(read({ corner: 'middle', smallestName: 'x', title: 7, subtitle: null, on: { rivers: 'yes', clouds: true } })).toEqual(DEFAULT_PRINT);
     expect(read({ cover: 'clouds', legendCorner: 7 })).toEqual(DEFAULT_PRINT);
+    // A ground that was not kept, or is not one, is drawn.
+    expect(read({}).ground).toBe('drawn');
+    expect(read({ ground: 'moon' }).ground).toBe('drawn');
+    expect(read({ ground: 'satellite' }).ground).toBe('satellite');
     expect(read({ cover: 'height', legendCorner: 'mr' })).toMatchObject({ cover: 'height', legendCorner: 'mr' });
     expect(read({ smallestName: 50 }).smallestName).toBe(10);
     expect([read({ lineWeight: 50 }).lineWeight, read({ lineWeight: 0 }).lineWeight, read({ lineWeight: 'thin' }).lineWeight, read({ lineWeight: 1.75 }).lineWeight]).toEqual([3, 0.25, 1, 1.75]);

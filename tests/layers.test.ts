@@ -8,7 +8,8 @@ import { loadWater, RIVER_WEIGHTS } from '../src/data/water';
 import { COARSE } from '../src/layers/layers';
 import { loadWaterFor, withWater } from '../src/layers/mapData';
 import politicalColours from '../src/data/politicalColours.json';
-import { DEFAULT_LAYERS, DEFAULT_MAP_LAYERS, DEFAULT_PRINT, DRAW_ORDER, sceneLayers, type LayerState } from '../src/layers/layers';
+import { DEFAULT_LAYERS, DEFAULT_MAP_LAYERS, DEFAULT_PRINT, DRAW_ORDER, GROUND_NAMES, GROUNDS, grounded, sceneLayers, UNDER_GROUND, type LayerState } from '../src/layers/layers';
+import { pictureOf } from '../src/export/render';
 import { hasStandardLines, standardLines } from '../src/layers/standardLines';
 import type { Scene, ScenePiece } from '../src/morph/scene';
 import { compile, stateForStop } from '../src/projections/compile';
@@ -313,5 +314,43 @@ describe('the countries by colour, at the finest scale', () => {
     for (const colour of politicalOf(topology)) {
       for (const polygon of colour.coordinates) expect(geoArea({ type: 'Polygon', coordinates: polygon })).toBeLessThan(2 * Math.PI);
     }
+  });
+});
+
+describe('the ground of a picture', () => {
+  const satellite = (on: Partial<LayerState['on']> = {}, rest: Partial<LayerState> = {}) => with_(on, { ground: 'satellite', ...rest });
+
+  test('is drawn unless it is chosen', () => {
+    expect(DEFAULT_PRINT.ground).toBe('drawn');
+    expect(GROUNDS).toEqual(['drawn', 'satellite']);
+    expect(GROUND_NAMES).toEqual({ drawn: 'Drawn', satellite: 'Satellite' });
+  });
+
+  test('a satellite picture takes the place of the fills, and of nothing else', () => {
+    const all = satellite({ land: true, political: true, depth: true, lakes: true, ice: true, rivers: true, borders: true, coast: true }, { cover: 'biomes' });
+    const g = grounded(all);
+    expect(g.cover).toBe('none');
+    for (const id of UNDER_GROUND) expect(g.on[id]).toBe(false);
+    expect([g.on.rivers, g.on.borders, g.on.coast, g.on.graticule]).toEqual([true, true, true, true]);
+    // What was chosen is as it was.
+    expect(all.on.depth).toBe(true);
+    expect(all.cover).toBe('biomes');
+    const drawn: LayerState = { ...all, ground: 'drawn' };
+    expect(grounded(drawn)).toBe(drawn);
+  });
+
+  test('its scene has the sea for an outline and no land', () => {
+    const layers = sceneLayers(grounded(satellite({ political: true })), [compiled('robinson')], NONE);
+    expect(Object.keys(layers)).toEqual(expect.arrayContaining(['ocean', 'coast', 'graticule']));
+    expect(Object.keys(layers).filter((name) => /^(land|political|depth|lakes|ice)/.test(name))).toEqual([]);
+  });
+
+  test('a picture of a map is grounded, and what was chosen for it is not changed', () => {
+    const print = { ...DEFAULT_PRINT, ground: 'satellite' as const, cover: 'height' as const, on: { ...DEFAULT_PRINT.on, depth: true } };
+    const snap = pictureOf({ layers: DEFAULT_MAP_LAYERS } as never, print);
+    expect(snap.layers.ground).toBe('satellite');
+    expect([snap.layers.cover, snap.layers.on.depth, snap.layers.on.land]).toEqual(['none', false, false]);
+    expect([print.cover, print.on.depth]).toEqual(['height', true]);
+    expect(pictureOf({ layers: DEFAULT_MAP_LAYERS } as never, { ...print, ground: 'drawn' }).layers.on.depth).toBe(true);
   });
 });

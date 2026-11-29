@@ -206,6 +206,7 @@ describe('the legend, and whose the data is', () => {
     expect(sourcesOf(layers({ plates: true, volcanoes: true, quakes: true }, { cover: 'biomes' }))).toEqual(['Natural Earth', 'RESOLVE Ecoregions 2017 (CC BY 4.0)', 'P. Bird and H. Ahlenius, Nordpil (ODC-By)', 'NOAA NCEI', 'USGS']);
     expect(sourcesOf(layers({}, { cover: 'climate' }))[1]).toBe('Beck et al. 2018 (CC BY 4.0)');
     expect(sourcesOf(layers({}, { cover: 'height' }))[1]).toBe('NOAA ETOPO5');
+    expect(sourcesOf(layers({}, { ground: 'satellite' }))).toEqual(['Natural Earth', 'NASA Blue Marble']);
   });
 
   test('the legend is as wide as its widest row, in the place chosen, and beside the title box where the two would meet', () => {

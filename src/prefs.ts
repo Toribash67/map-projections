@@ -1,4 +1,4 @@
-import { CORNERS, COVERS, DEFAULT_MAP_LAYERS, DEFAULT_PRINT, LINE_WEIGHT, SMALLEST_NAME, TITLE_LENGTH, type Corner, type Cover, type GraticuleStep, type MapLayers, type PrintLayers } from './layers/layers';
+import { CORNERS, COVERS, DEFAULT_MAP_LAYERS, DEFAULT_PRINT, GROUNDS, LINE_WEIGHT, SMALLEST_NAME, TITLE_LENGTH, type Corner, type Cover, type GraticuleStep, type Ground, type MapLayers, type PrintLayers } from './layers/layers';
 import { COLOUR_NAMES, THEME_NAMES, type ColourKey, type Overrides, type ThemeId } from './theme/themes';
 
 /** What is remembered between visits: how the map looks and what it shows, not which map it is. */
@@ -66,6 +66,7 @@ function readPrint(v: unknown): PrintLayers {
   const kept = isRecord(v) ? v : {};
   return {
     on: readOn(kept.on, DEFAULT_PRINT.on),
+    ground: (GROUNDS as readonly unknown[]).includes(kept.ground) ? (kept.ground as Ground) : DEFAULT_PRINT.ground,
     cover: (COVERS as readonly unknown[]).includes(kept.cover) ? (kept.cover as Cover) : DEFAULT_PRINT.cover,
     lineWeight: within(kept.lineWeight, LINE_WEIGHT, DEFAULT_PRINT.lineWeight),
     smallestName: within(kept.smallestName, SMALLEST_NAME, DEFAULT_PRINT.smallestName),

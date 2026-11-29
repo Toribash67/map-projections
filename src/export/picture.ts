@@ -40,10 +40,10 @@ export class PictureMaker {
 
   /** Everything the scene depends on, but the drawings, which are held by what they are. */
   private sceneKey(snap: Snapshot, opts: ExportOptions): string {
-    const { on, cover, graticuleStep, graticuleUnder } = snap.layers;
+    const { on, ground, cover, graticuleStep, graticuleUnder } = snap.layers;
     // But for what is only written and marked over the scene, which is no part of it.
     const { countryNames: _c, seaNames: _s, regionNames: _r, degrees: _d, titleBox: _t, legend: _l, capitals: _a, cities: _i, peaks: _p, volcanoes: _v, quakes: _q, ...cut } = on;
-    return this.placeKey(snap, opts) + JSON.stringify([opts.detail, cut, cover, graticuleStep, graticuleUnder]);
+    return this.placeKey(snap, opts) + JSON.stringify([opts.detail, cut, ground, cover, graticuleStep, graticuleUnder]);
   }
 
   /** Whether the scene of this picture is here already, so that making it takes no time to speak of. */
