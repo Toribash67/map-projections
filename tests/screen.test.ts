@@ -93,7 +93,8 @@ test('fit: every covered sample lies inside the viewport, and the map touches on
       expect(touchesX || touchesY, `${s.id} touches an axis`).toBe(true);
     }
   }
-}, 30_000);
+  // Six seconds alone; beside every other file at once, on a machine that builds the site, it has taken thirty.
+}, 120_000);
 
 /**
  * The fit as it was first written: covered frame points on a 3 degree grid, the region edges every
