@@ -589,7 +589,7 @@ export function createExportView(
     chosen = null;
     renderZoom();
     // The picture last made is shown at once if it is of this map still, and then made as it is asked for now.
-    if (picture?.snap.state !== app.state) {
+    if (picture?.snap.state !== app.state || picture.snap.body !== app.body) {
       picture = null;
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, canvas.width, canvas.height);

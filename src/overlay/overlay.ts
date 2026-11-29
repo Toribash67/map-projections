@@ -7,7 +7,8 @@ import { buildNames } from '../labels/names';
 import type { Label, Mark, Measure } from '../labels/place';
 import { buildHours, buildMarks, buildPoints } from '../labels/points';
 import type { LayerState } from '../layers/layers';
-import { legendSections, patchColour, sourcesOf, type Legend, type Sample } from '../plate/legend';
+import { BODIES, type Body } from '../bodies/body';
+import { creditsOf, legendSections, patchColour, type Legend, type Sample } from '../plate/legend';
 import { buildPlate, type Plate, type PlateMeasure, type Rect } from '../plate/plate';
 import type { Params, ProjectionState } from '../projections/types';
 import type { Style } from '../render/style';
@@ -20,7 +21,7 @@ import type { Member } from '../tissot/indicatrix';
  */
 export type Overlay = { labels: Label[]; marks: Mark[]; plate: Plate };
 
-/** The map an overlay is for: where it is drawn, what it is and is called, what is shown, the picture it is part of, and by how much that is larger than the screen. */
+/** The map an overlay is for: where it is drawn, what it is and is called, what is shown, the picture it is part of, and by how much that is larger than the screen. `body` is the world it is of: the Earth where none is given. */
 export type OverlayInput = {
   member: Member;
   state: ProjectionState;
@@ -28,6 +29,7 @@ export type OverlayInput = {
   layers: LayerState;
   picture: Rect;
   scale: number;
+  body?: Body;
 };
 export type OverlayMeasure = { label: Measure; plate: PlateMeasure };
 /** What of the world's data the lettering and the marks are made from: each is left out, or null, until it has been fetched, and there is none of it until then. */
@@ -39,12 +41,12 @@ const lettersDegrees = (on: LayerState['on']): boolean => on.degrees && on.grati
 export const lettersWanted = ({ on }: LayerState): boolean =>
   on.countryNames || on.seaNames || on.regionNames || lettersDegrees(on) || on.zones || on.capitals || on.cities || on.peaks || on.volcanoes || on.quakes;
 /** Whether a map has anything over it at all: lettering, marks, a frame, a title box, a legend with something to say, or a word owed on whose its data is. */
-export const overlayWanted = (layers: LayerState): boolean =>
-  lettersWanted(layers) || layers.on.frame || layers.on.titleBox || (layers.on.legend && legendSections(layers).length > 0) || sourcesOf(layers).length > 1;
+export const overlayWanted = (layers: LayerState, body: Body = BODIES.earth): boolean =>
+  lettersWanted(layers) || layers.on.frame || layers.on.titleBox || (layers.on.legend && legendSections(layers, body).length > 0) || creditsOf(layers, body).length > 0;
 
 /** The frame, the title box and the legend alone, which need no fitting. */
-export function buildPlateOnly({ state, named, layers, picture }: OverlayInput, measure: OverlayMeasure): Overlay {
-  return { labels: [], marks: [], plate: buildPlate(state, named, layers, picture, measure.plate) };
+export function buildPlateOnly({ state, named, layers, picture, body }: OverlayInput, measure: OverlayMeasure): Overlay {
+  return { labels: [], marks: [], plate: buildPlate(state, named, layers, picture, measure.plate, body) };
 }
 
 /**

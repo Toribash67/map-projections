@@ -1,3 +1,4 @@
+import { BODIES } from '../bodies/body';
 import { LAND } from '../data/land';
 import { loadWater, type Sea } from '../data/water';
 import { worldNow } from '../data/world';
@@ -46,7 +47,7 @@ export class PictureMaker {
     const { on, ground, cover, graticuleStep, graticuleUnder } = snap.layers;
     // But for what is only written and marked over the scene, which is no part of it.
     const { countryNames: _c, seaNames: _s, regionNames: _r, degrees: _d, titleBox: _t, legend: _l, capitals: _a, cities: _i, peaks: _p, volcanoes: _v, quakes: _q, ...cut } = on;
-    return this.placeKey(snap, opts) + JSON.stringify([opts.detail, cut, ground, cover, graticuleStep, graticuleUnder]);
+    return this.placeKey(snap, opts) + JSON.stringify([snap.body, opts.detail, cut, ground, cover, graticuleStep, graticuleUnder]);
   }
 
   /** Everything the Earth's picture depends on: where the map goes, and whether it is for a picture in pixels or for a drawing, which carries one of its own size. */
@@ -86,13 +87,13 @@ export class PictureMaker {
 
     this.plate = null;
     let fitted: { labels: Label[]; marks: Mark[] } = { labels: [], marks: [] };
-    if (overlayWanted(snap.layers)) {
+    if (overlayWanted(snap.layers, BODIES[snap.body])) {
       // The typeface first, as the names are fitted by the widths of its letters; the seas, if they are named; and whatever else is
       // named or marked. Any may fail to come: the lettering is then in another typeface, or goes without it, and the picture is
       // made all the same.
       const [seas] = await Promise.all([snap.layers.on.seaNames ? loadWater('seas', '110m').catch(() => null) : null, loadFont(), loadPictureData(snap.layers, opts.detail).catch(() => {})]);
       this.measure ??= canvasMeasure();
-      const input: OverlayInput = { member: placed.member, state: snap.state, named: snap.named, layers: snap.layers, picture: { x: 0, y: 0, ...placed.size }, scale: placed.lineScale };
+      const input: OverlayInput = { member: placed.member, state: snap.state, named: snap.named, layers: snap.layers, picture: { x: 0, y: 0, ...placed.size }, scale: placed.lineScale, body: BODIES[snap.body] };
       const now = <K extends keyof OverlayWorld>(kind: K) => worldNow(kind, opts.detail);
       fitted = this.fitted(input, placeKey, seas, { regions: now('regions'), cities: now('cities'), peaks: now('peaks'), volcanoes: now('volcanoes'), quakes: now('quakes') });
       this.plate = buildPlateOnly(input, this.measure).plate;

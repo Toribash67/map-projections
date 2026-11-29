@@ -1,7 +1,7 @@
-import type { BodyId } from '../bodies/body';
+import { BODIES, type BodyId } from '../bodies/body';
 import type { Detail } from '../data/detail';
-import { grounded, pictureLayers, sceneLayers, type LayerState, type MapLayers, type PrintLayers } from '../layers/layers';
-import { loadMapData, loadPictureData, withPictureData } from '../layers/mapData';
+import { forBody, grounded, pictureLayers, sceneLayers, type LayerState, type MapData, type MapLayers, type PrintLayers } from '../layers/layers';
+import { loadBodyData, loadMapData, loadPictureData, withPictureData } from '../layers/mapData';
 import { buildScene, type Scene } from '../morph/scene';
 import { compile, matchStop } from '../projections/compile';
 import type { CompiledProjection, ProjectionState } from '../projections/types';
@@ -53,8 +53,11 @@ export interface Snapshot {
 /** What the app shows now: a snapshot with the map's own layers and none of print's. */
 export type MapSnapshot = Omit<Snapshot, 'layers'> & { layers: MapLayers };
 
-/** The picture of a map as the app shows it, with what print adds to it, on the ground chosen for it: see `grounded`. */
-export const pictureOf = (map: MapSnapshot, print: PrintLayers): Snapshot => ({ ...map, layers: grounded(pictureLayers(map.layers, print)) });
+/**
+ * The picture of a map as the app shows it, with what print adds to it, on the ground chosen for it (see `grounded`), and with only
+ * what its world has: a picture of another world has none of the Earth's layers, whatever was chosen for the Earth (see `forBody`).
+ */
+export const pictureOf = (map: MapSnapshot, print: PrintLayers): Snapshot => ({ ...map, layers: forBody(grounded(pictureLayers(map.layers, print)), BODIES[map.body] ?? BODIES.earth) });
 
 /** The canvas could not be made, or could not be drawn on: it is larger than this browser allows. */
 export class ExportTooLarge extends Error {
@@ -116,12 +119,21 @@ export function placeExport(snap: Snapshot, opts: Pick<ExportOptions, 'extent' |
  * The scene of an export, from a coast as fine as asked for. `placed` is where the map goes in it, if that has been worked out
  * already: the cut keeps what it has cut by the map it cut it for, so a picture that is built again on the same placing cuts only
  * the layers that are new to it.
+ *
+ * Another world has its bands in place of a coast: the coarse ones for a picture from the map's own coast, and the finer for any
+ * finer picture, as it has no third set.
  */
 export async function exportScene(snap: Snapshot, opts: ExportOptions, placed: Placed = placeExport(snap, opts)): Promise<Exported> {
   const { size, lineScale, member, zoom } = placed;
-  // With whatever else of this level the picture shows: its water, and what colours and marks its land.
-  const [data] = await Promise.all([loadMapData(opts.detail), loadPictureData(snap.layers, opts.detail)]);
-  const layers = sceneLayers(snap.layers, [member.compiled], snap.drawings, withPictureData(data, opts.detail));
+  const body = BODIES[snap.body];
+  let data: MapData;
+  if (body.bands) data = await loadBodyData(snap.body, opts.detail === '110m' ? 'coarse' : 'fine');
+  else {
+    // With whatever else of this level the picture shows: its water, and what colours and marks its land.
+    const [land] = await Promise.all([loadMapData(opts.detail), loadPictureData(snap.layers, opts.detail)]);
+    data = withPictureData(land, opts.detail);
+  }
+  const layers = sceneLayers(snap.layers, [member.compiled], snap.drawings, data, body);
   // The indicatrices are those of the screen: as many, and as large beside the map.
   const scene = buildScene(layers, [member], null, snap.layers.on.tissot && { step: indicatrixStep(zoom), viewport: size, scale: lineScale });
   return { ...placed, scene, ground: null };
@@ -149,7 +161,7 @@ export async function exportGround(placed: Placed, across = placed.size.width): 
  * names though the window is zoomed in; and they are the screen's, as much larger as the picture is.
  */
 export function exportOverlay(snap: Snapshot, { size, lineScale, member }: Placed, measure: OverlayMeasure, seas: Sea[] | null, land: GeoJSON.GeoJsonObject, world: OverlayWorld = {}): Overlay {
-  return buildOverlay({ member, state: snap.state, named: snap.named, layers: snap.layers, picture: { x: 0, y: 0, ...size }, scale: lineScale }, measure, seas, land, world);
+  return buildOverlay({ member, state: snap.state, named: snap.named, layers: snap.layers, picture: { x: 0, y: 0, ...size }, scale: lineScale, body: BODIES[snap.body] }, measure, seas, land, world);
 }
 
 /** How wide, in pixels, an export is that is as the screen shows it, on a screen of a pixel ratio: lines and all the size they are there. */
@@ -244,7 +256,7 @@ export async function exportBlob(snap: Snapshot, opts: ExportOptions): Promise<B
   const scene = await exportScene(snap, opts);
   const exported: Exported = snap.layers.ground === 'satellite' ? { ...scene, ground: await exportGround(scene, groundWidth(opts, scene)) } : scene;
   let overlay: Overlay | null = null;
-  if (overlayWanted(snap.layers)) {
+  if (overlayWanted(snap.layers, BODIES[snap.body])) {
     // The typeface first, as the names are fitted by the widths of its letters; and the seas, if they are named. Either may fail
     // to come: the lettering is then in another typeface, or the seas go unnamed, and the map is exported all the same.
     const [seas] = await Promise.all([snap.layers.on.seaNames ? loadWater('seas', '110m').catch(() => null) : null, loadFont()]);

@@ -1,3 +1,4 @@
+import { BODIES, type Body } from '../bodies/body';
 import { DEPTHS } from '../data/water';
 import { HEIGHTS } from '../data/world';
 import type { Mark } from '../labels/place';
@@ -8,7 +9,12 @@ import { BIOME_NAMES, CLIMATE_NAMES } from '../theme/classes';
 type Rect = { x: number; y: number; width: number; height: number };
 
 /** What a row of the legend shows beside its words: a patch of a colour of the map, a mark, or a line. */
-export type Sample = { patch: 'land' | 'ocean' | 'ice' | 'height' | 'depth' | 'biomes' | 'climate'; index?: number } | { mark: Mark['kind'] } | { line: 'plates' | 'provinces' | 'dateLine' };
+export type Sample =
+  | { patch: 'land' | 'ocean' | 'ice' | 'height' | 'depth' | 'biomes' | 'climate'; index?: number }
+  /** A band of another world's height: 0 is its lowest ground, under every band. */
+  | { patch: 'bands'; index: number }
+  | { mark: Mark['kind'] }
+  | { line: 'plates' | 'provinces' | 'dateLine' };
 export type LegendRow = { text: string; sample: Sample };
 /** A part of the legend: what it is of, in a word, and its rows. One with no word is the marks and lines, which need none. */
 export type LegendSection = { title: string; rows: LegendRow[] };
@@ -18,8 +24,17 @@ const metres = (from: number | null, to: number | null): string => (from === nul
 /**
  * What the legend of a picture says: a part for whatever colours its land, one for the depths of the sea, and one for the marks
  * and lines that are not plain from the map itself. Nothing where the picture shows none of them.
+ *
+ * A world that is drawn in bands of height has the one part, for its heights, where they are shown: the rest is the Earth's.
  */
-export function legendSections({ on, cover }: LayerState): LegendSection[] {
+export function legendSections({ on, cover }: LayerState, body: Body = BODIES.earth): LegendSection[] {
+  if (body.bands) {
+    if (!on.height) return [];
+    const { levels } = body.bands;
+    // The highest first, as it is on the ground: over each level, and last what is under them all, which is the lowest ground.
+    const rows = levels.map((from, i): LegendRow => ({ text: metres(from, levels[i + 1] ?? null), sample: { patch: 'bands', index: i + 1 } })).reverse();
+    return [{ title: 'Height', rows: [...rows, { text: metres(null, levels[0]!), sample: { patch: 'bands', index: 0 } }] }];
+  }
   const sections: LegendSection[] = [];
   if (cover === 'height') {
     // The highest first, as it is on the land.
@@ -48,10 +63,11 @@ export function legendSections({ on, cover }: LayerState): LegendSection[] {
 
 /**
  * Whose data a picture is made of, Natural Earth's first: the coast and the countries are always its. Two of the others ask to be
- * named wherever their data is shown, and say so with their licence.
+ * named wherever their data is shown, and say so with their licence. Another world's are whose its ground is, alone.
  */
-export function sourcesOf({ on, cover, ground }: LayerState): string[] {
-  const sources = ['Natural Earth'];
+export function sourcesOf({ on, cover, ground }: LayerState, body: Body = BODIES.earth): string[] {
+  const sources = [body.source];
+  if (body.bands) return sources;
   if (ground === 'satellite') sources.push('NASA Blue Marble');
   if (cover === 'height') sources.push('NOAA ETOPO5');
   if (cover === 'biomes') sources.push('RESOLVE Ecoregions 2017 (CC BY 4.0)');
@@ -62,8 +78,15 @@ export function sourcesOf({ on, cover, ground }: LayerState): string[] {
   return sources;
 }
 
+/**
+ * The sources that have to be named on a picture, in its title box, its legend or a line at its foot. Natural Earth is not among
+ * them: the title box names it in its own words, and a picture with no box does not name it at all.
+ */
+export const creditsOf = (layers: LayerState, body: Body = BODIES.earth): string[] => (body.bands ? sourcesOf(layers, body) : sourcesOf(layers, body).slice(1));
+
 /** The colour of a patch of the legend, which is the map's own for what the patch is of. */
 export function patchColour(style: Style, { patch, index = 0 }: Extract<Sample, { patch: string }>): string {
+  if (patch === 'bands') return index === 0 ? style.ocean : style.bands[index - 1]!;
   return patch === 'land' ? style.land : patch === 'ocean' ? style.ocean : patch === 'ice' ? style.ice : style[patch][index]!;
 }
 

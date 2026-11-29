@@ -1,6 +1,9 @@
 import { describe, expect, test } from 'vitest';
+import { BODIES } from '../src/bodies/body';
+import { legendSections, patchColour, sourcesOf } from '../src/plate/legend';
+import { bodyStyle, mapStyle } from '../src/render/style';
 import { DEFAULT_LAYERS, DEFAULT_MAP_LAYERS, type Corner, type LayerState } from '../src/layers/layers';
-import { buildPlate, FRAME_MARGIN, paddingFor, settingsLine, type Plate, type Rect } from '../src/plate/plate';
+import { buildPlate, FRAME_MARGIN, paddingFor, settingsLine, titleFor, type Plate, type Rect } from '../src/plate/plate';
 import { compile, stateForStop } from '../src/projections/compile';
 import { computeScreen, mapSize, PADDING } from '../src/screen/screen';
 import { stopOf } from './stopOf';
@@ -125,5 +128,47 @@ describe('the frame and the title box', () => {
     expect(large.frameWidth).toBeCloseTo(2 * small.frameWidth, 9);
     expect(large.box!.width).toBeCloseTo(2 * small.box!.width, 6);
     large.box!.lines.forEach((line, i) => expect(line.size).toBeCloseTo(2 * small.box!.lines[i]!.size, 6));
+  });
+});
+
+describe('a picture of another world', () => {
+  test('the legend of another world is its heights, highest first, and its sources are its own', () => {
+    const [section] = legendSections(DEFAULT_LAYERS, BODIES.mars);
+    expect(section!.title).toBe('Height');
+    expect(section!.rows.map((row) => row.text)).toEqual(['over 8000 m', '4000 – 8000 m', '2000 – 4000 m', '500 – 2000 m', '-1000 – 500 m', '-2500 – -1000 m', '-4000 – -2500 m', 'under -4000 m']);
+    expect(section!.rows.map((row) => row.sample)).toEqual([7, 6, 5, 4, 3, 2, 1, 0].map((index) => ({ patch: 'bands', index })));
+    expect(legendSections({ ...DEFAULT_LAYERS, on: { ...DEFAULT_LAYERS.on, height: false } }, BODIES.mars)).toEqual([]);
+    expect(sourcesOf(DEFAULT_LAYERS, BODIES.mars)).toEqual(['NASA MOLA, Mars Global Surveyor']);
+    expect(legendSections(DEFAULT_LAYERS)).toEqual(legendSections(DEFAULT_LAYERS, BODIES.earth));
+    expect(patchColour(bodyStyle(mapStyle('light'), BODIES.mars), { patch: 'bands', index: 0 })).toBe('#f3e2c8');
+    expect(patchColour(bodyStyle(mapStyle('light'), BODIES.mars), { patch: 'bands', index: 7 })).toBe('#f4efe9');
+  });
+
+  test('its legend has nothing of the Earth, whatever is switched on', () => {
+    const every = { ...DEFAULT_LAYERS, cover: 'biomes' as const, on: Object.fromEntries(Object.keys(DEFAULT_LAYERS.on).map((id) => [id, true])) as LayerState['on'] };
+    expect(legendSections(every, BODIES.mars).map((section) => section.title)).toEqual(['Height']);
+    expect(sourcesOf({ ...every, ground: 'satellite' }, BODIES.mars)).toEqual(['NASA MOLA, Mars Global Surveyor']);
+  });
+
+  test('a picture of another world is titled with its name where the title was left alone', () => {
+    expect(titleFor(DEFAULT_LAYERS, BODIES.mars)).toBe('Mars');
+    expect(titleFor(DEFAULT_LAYERS, BODIES.earth)).toBe('The World');
+    expect(titleFor({ ...DEFAULT_LAYERS, title: 'Ares' }, BODIES.mars)).toBe('Ares');
+  });
+
+  test('its title box has its name and whose its data is, and with no box its legend says whose', () => {
+    const boxed = buildPlate(bonne, stopOf('bonne'), layers({ titleBox: true }), PICTURE, measure, BODIES.mars);
+    expect(boxed.box!.lines[0]!.text).toBe('MARS');
+    expect(boxed.box!.lines.at(-1)!.text).toBe('Data: NASA MOLA, Mars Global Surveyor');
+    expect(boxed.legend!.texts[0]!.text).toBe('HEIGHT');
+    expect(boxed.legend!.texts.some((line) => line.text.includes('MOLA'))).toBe(false);
+    const bare = buildPlate(bonne, stopOf('bonne'), layers({}), PICTURE, measure, BODIES.mars);
+    expect(bare.legend!.texts.at(-1)!.text).toBe('Data: NASA MOLA, Mars Global Surveyor');
+    // With neither box, a line at the foot of the picture.
+    const neither = buildPlate(bonne, stopOf('bonne'), layers({ legend: false }), PICTURE, measure, BODIES.mars);
+    expect(neither.credit!.text).toBe('Data: NASA MOLA, Mars Global Surveyor');
+    // And the Earth's is as it was, with no world given or with the Earth.
+    expect(buildPlate(bonne, stopOf('bonne'), layers({ titleBox: true }), PICTURE, measure, BODIES.earth)).toEqual(plate({ titleBox: true }));
+    expect(plate({ titleBox: true }).box!.lines.at(-1)!.text).toBe('Made with Natural Earth');
   });
 });

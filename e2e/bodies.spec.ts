@@ -3,7 +3,7 @@ import { compile } from '../src/projections/compile';
 import type { LonLat, ProjectionState } from '../src/projections/types';
 import { mapStyle } from '../src/render/style';
 import { projectPoint, type ScreenTransform } from '../src/screen/screen';
-import { open, pick, settle, world } from './support';
+import { open, openExport, pick, pictured, settle, world } from './support';
 
 // The tests run in light mode, as the browser is told to, unless one says otherwise.
 const LIGHT_STYLE = mapStyle('light');
@@ -317,4 +317,147 @@ test('a world that cannot be fetched says so under the choice, which goes back t
   await expect(page.locator('.world-notice')).toHaveAttribute('role', 'alert');
   await expect(worlds(page).getByRole('radio', { name: 'Earth' })).toBeChecked();
   expect(await app(page, 'app.body')).toBe('earth');
+});
+
+const exportPanel = (page: Page) => page.locator('#export-side');
+/** Something of the picture in the export view, read in the page. */
+const picture = <T>(page: Page, read: string): Promise<T> => page.evaluate((read) => new Function('picture', `return ${read}`)((window as any).__export.picture), read) as Promise<T>;
+
+/** Saves the picture as it is shown, in a format, and gives what is in the file as a data address. */
+async function saved(page: Page, format: 'PNG' | 'SVG'): Promise<string> {
+  await exportPanel(page).getByRole('radio', { name: format, exact: true }).check();
+  await pictured(page);
+  await page.evaluate(() => {
+    const w = window as any;
+    if (w.__made) return;
+    w.__made = [];
+    const make = URL.createObjectURL;
+    URL.createObjectURL = (blob: Blob) => {
+      w.__made.push(blob);
+      return make(blob);
+    };
+  });
+  await Promise.all([page.waitForEvent('download'), exportPanel(page).locator('.export-go').click()]);
+  return page.evaluate(
+    () =>
+      new Promise<string>((done) => {
+        const reader = new FileReader();
+        reader.onload = () => done(reader.result as string);
+        reader.readAsDataURL((window as any).__made.at(-1));
+      }),
+  );
+}
+
+test('a picture of Mars has its bands and none of the Earth\'s layers, as PNG and as SVG', async ({ page }) => {
+  await open(page);
+  await pick(page, 'robinson');
+  await settle(page);
+  await openExport(page);
+  const panel = exportPanel(page);
+  await panel.getByRole('combobox', { name: 'Detail' }).selectOption('110m');
+  // On the Earth: rivers, the names of countries, and the Earth from space for a ground.
+  await panel.getByRole('checkbox', { name: 'Rivers', exact: true }).check();
+  await panel.getByRole('checkbox', { name: 'Country names', exact: true }).check();
+  await panel.getByRole('radio', { name: 'Satellite', exact: true }).check();
+  await pictured(page);
+  // Then Mars, with the export view open.
+  await world(page, 'mars');
+  await pictured(page);
+  expect(await picture<string[]>(page, 'Object.keys(picture.exported.scene.layers).sort()')).toEqual(['band0', 'band1', 'band2', 'band3', 'band4', 'band5', 'band6', 'drawings', 'graticule', 'ocean']);
+  expect(await picture(page, '[picture.snap.body, picture.exported.ground]')).toEqual(['mars', null]);
+
+  // Where the Sahara is on the Earth, between the lines of the graticule, the saved picture is rust: Arabia Terra.
+  const at = (await page.evaluate(() => (window as any).__export.project([13, 23]))) as [number, number];
+  const png = await saved(page, 'PNG');
+  const there = await page.evaluate(
+    async ([url, x, y]) => {
+      const image = new Image();
+      image.src = url as string;
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      [canvas.width, canvas.height] = [image.naturalWidth, image.naturalHeight];
+      const ctx = canvas.getContext('2d')!;
+      ctx.drawImage(image, 0, 0);
+      return [...ctx.getImageData(Math.round(x as number), Math.round(y as number), 1, 1).data.slice(0, 3)];
+    },
+    [png, at[0], at[1]] as const,
+  );
+  expect(rust(there as Rgb)).toBe(true);
+
+  const svg = decodeURIComponent(escape(atob((await saved(page, 'SVG')).split(',')[1]!)));
+  expect(svg).toContain('<g id="band6"');
+  expect(svg).not.toContain('<image id="ground"');
+  expect(svg).not.toContain('<g id="rivers');
+  expect(svg).not.toContain('<g id="land"');
+
+  // The panel offers nothing that is the Earth's alone, and no group that would be empty.
+  for (const name of ['Rivers', 'Lakes', 'Sea depth', 'Ice', 'Time zones', 'Country names', 'Land', 'Coastline']) await expect(panel.getByRole('checkbox', { name, exact: true }), name).toBeHidden();
+  await expect(panel.getByRole('radio', { name: 'Satellite', exact: true })).toBeHidden();
+  await expect(panel.getByRole('combobox', { name: 'Land colours' })).toBeHidden();
+  await expect(panel.getByRole('slider', { name: 'Smallest name' })).toBeHidden();
+  expect(await panel.locator('details.group').evaluateAll((groups) => groups.filter((group) => !(group as HTMLElement).hidden).map((group) => group.querySelector('summary')!.textContent))).toEqual(['Map', 'Land, sea and lines', 'Lettering', 'Plate', 'Colours']);
+  for (const name of ['Height', 'Graticule', 'Degrees', 'Frame', 'Title box', 'Legend']) await expect(panel.getByRole('checkbox', { name, exact: true }), name).toBeVisible();
+
+  // Back on the Earth, what was chosen for it is as it was chosen.
+  await world(page, 'earth');
+  await pictured(page);
+  await expect(panel.getByRole('checkbox', { name: 'Rivers', exact: true })).toBeChecked();
+  await expect(panel.getByRole('checkbox', { name: 'Country names', exact: true })).toBeChecked();
+  await expect(panel.getByRole('radio', { name: 'Satellite', exact: true })).toBeChecked();
+  expect(await panel.locator('details.group').evaluateAll((groups) => groups.filter((group) => !(group as HTMLElement).hidden).length)).toBe(6);
+  expect(await picture(page, '[picture.snap.body, picture.exported.ground !== null]')).toEqual(['earth', true]);
+});
+
+test('with the export view open the world changes with no trip, and the picture is made again', async ({ page }) => {
+  await open(page);
+  await pick(page, 'robinson');
+  await settle(page);
+  await openExport(page);
+  await exportPanel(page).getByRole('combobox', { name: 'Detail' }).selectOption('110m');
+  await pictured(page);
+  expect(await picture<string[]>(page, 'Object.keys(picture.exported.scene.layers)')).toContain('land');
+  // As the choice of world asks while a picture is being made: with no trip.
+  const travelling = await page.evaluate(() => {
+    const a = (window as any).__app;
+    a.setBody('mars', { trip: false });
+    return a.isTravelling === true;
+  });
+  expect(travelling).toBe(false);
+  await page.waitForFunction(() => (window as any).__app.body === 'mars');
+  expect(await app(page, 'app.isTravelling === true')).toBe(false);
+  await pictured(page);
+  const layers = await picture<string[]>(page, 'Object.keys(picture.exported.scene.layers)');
+  expect(layers).toContain('band0');
+  expect(layers).not.toContain('land');
+});
+
+test('the legend and the title box of a picture of Mars are Mars\'s', async ({ page }) => {
+  await open(page);
+  await pick(page, 'robinson');
+  await settle(page);
+  await world(page, 'mars');
+  await openExport(page);
+  const panel = exportPanel(page);
+  await panel.getByRole('combobox', { name: 'Detail' }).selectOption('110m');
+  await pictured(page);
+  // With no title box, the legend says whose the data is.
+  const legend = () => picture<string[]>(page, 'picture.overlay.plate.legend.texts.map((text) => text.text)');
+  expect(await legend()).toEqual(['HEIGHT', 'over 8000 m', '4000 – 8000 m', '2000 – 4000 m', '500 – 2000 m', '-1000 – 500 m', '-2500 – -1000 m', '-4000 – -2500 m', 'under -4000 m', 'Data: NASA MOLA, Mars Global Surveyor']);
+  await panel.getByRole('checkbox', { name: 'Title box', exact: true }).check();
+  await pictured(page);
+  expect(await picture(page, 'picture.overlay.plate.box.lines[0].text')).toBe('MARS');
+  expect(await picture(page, 'picture.overlay.plate.box.lines.at(-1).text')).toBe('Data: NASA MOLA, Mars Global Surveyor');
+  expect((await legend()).slice(0, 2)).toEqual(['HEIGHT', 'over 8000 m']);
+  expect(await legend()).toHaveLength(9);
+  // The title that is offered is the world's name, and one that is typed is kept.
+  await expect(panel.getByRole('textbox', { name: 'Title', exact: true })).toHaveValue('Mars');
+  await panel.getByRole('textbox', { name: 'Title', exact: true }).fill('Ares');
+  await pictured(page);
+  expect(await picture(page, 'picture.overlay.plate.box.lines[0].text')).toBe('ARES');
+  // The legend's patches are the world's own colours, the highest first.
+  const patches = await page.evaluate(() => {
+    const { picture } = (window as any).__export;
+    return picture.overlay.plate.legend.samples.map((entry: { sample: unknown }) => entry.sample);
+  });
+  expect(patches).toEqual([7, 6, 5, 4, 3, 2, 1, 0].map((index) => ({ patch: 'bands', index })));
 });

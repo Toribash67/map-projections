@@ -1,7 +1,9 @@
 import type { App } from '../app';
+import { BODIES } from '../bodies/body';
 import type { Detail } from '../data/detail';
 import { screenWidth, SIZE_PRESETS, type ExportOptions, type Snapshot } from '../export/render';
-import { CORNERS, COVER_NAMES, COVERS, DETAIL_NAMES, GROUND_NAMES, GROUNDS, LINE_WEIGHT, SMALLEST_NAME, TITLE_LENGTH, WORLD_NAMES, type Corner, type Cover, type Ground, type PrintLayerId, type PrintLayers, UNDER_GROUND } from '../layers/layers';
+import { CORNERS, COVER_NAMES, COVERS, DETAIL_NAMES, EARTH_ONLY, GROUND_NAMES, GROUNDS, LINE_WEIGHT, SMALLEST_NAME, TITLE_LENGTH, WORLD_NAMES, type Corner, type Cover, type Ground, type PrintLayerId, type PrintLayers, UNDER_GROUND } from '../layers/layers';
+import { titleFor } from '../plate/plate';
 import { el } from './dom';
 import { icon } from './icons';
 import { createColourControls, createMapLayerControls, tickRow, UNDER_PICTURE, type Controls } from './layerControls';
@@ -130,6 +132,8 @@ export interface ExportSide {
  * layers of land and sea; the lettering; the frame and the title box; and the colours. All of that scrolls. Under it, always in
  * view, is the file: a picture (PNG) or a drawing (SVG) of the whole map or of what the window showed, at a size, from a coast as
  * fine as wanted, on the page's colour or on nothing.
+ *
+ * Another world has none of what is the Earth's alone: those controls are not shown there, nor a group with nothing left in it.
  */
 export function createExportSide(app: App, host: ExportHost): ExportSide {
   const root = el('div', 'export-side');
@@ -151,7 +155,7 @@ export function createExportSide(app: App, host: ExportHost): ExportSide {
 
   // The map's own layers, as the Layers panel has them.
   // What the picture really lies on: the Earth only where it was chosen and can be drawn.
-  const onEarth = (): boolean => host.print.ground === 'satellite' && host.canSatellite;
+  const onEarth = (): boolean => host.print.ground === 'satellite' && host.canSatellite && BODIES[app.body].bands === null;
   const layers = createMapLayerControls(app, onEarth);
 
   // Land and sea: what the picture lies on, what the land is coloured by, and the finer layers.
@@ -326,14 +330,15 @@ export function createExportSide(app: App, host: ExportHost): ExportSide {
   notice.hidden = true;
 
   const body = el('div', 'export-body');
-  body.append(
+  const groups = [
     group('Map', true, layers.el),
     group('Land, sea and lines', true, detailList),
     group('World', true, worldList),
     group('Lettering', true, lettering),
     group('Plate', true, plate),
     group('Colours', false, colours.el),
-  );
+  ];
+  body.append(...groups);
   const file = el('div', 'export-file');
   file.setAttribute('role', 'group');
   file.setAttribute('aria-label', 'File');
@@ -363,7 +368,13 @@ export function createExportSide(app: App, host: ExportHost): ExportSide {
   function render(busy: boolean): void {
     const { print } = host;
     const graticule = app.layers.on.graticule;
-    for (const [id, { input, disable }] of boxes) {
+    const world = BODIES[app.body];
+    const earthly = world.bands === null;
+    // What is the Earth's alone is not offered on another world: its layers, what its picture lies on, what colours its land, and
+    // how small its names may be. What was chosen of them is kept as it is, for the Earth.
+    ground.el.hidden = coverRow.hidden = smallestRow.hidden = !earthly;
+    for (const [id, { row, input, disable }] of boxes) {
+      row.hidden = !earthly && EARTH_ONLY.includes(id);
       input.checked = print.on[id];
       // The degrees are the graticule's: without it there are none.
       if (id === 'degrees') disable(graticule ? null : NO_GRATICULE);
@@ -391,7 +402,8 @@ export function createExportSide(app: App, host: ExportHost): ExportSide {
     smallestRow.classList.toggle('disabled', !named);
     putBack.hidden = !host.namesEdited;
     // Not under the hand of someone typing.
-    if (document.activeElement !== title) title.value = print.title;
+    // The title that is offered on another world is its name, where none was typed.
+    if (document.activeElement !== title) title.value = titleFor(print, world);
     if (document.activeElement !== subtitle) subtitle.value = print.subtitle;
     for (const control of [title, subtitle]) {
       control.disabled = !print.on.titleBox;
@@ -408,6 +420,8 @@ export function createExportSide(app: App, host: ExportHost): ExportSide {
     }
     legendRow.classList.toggle('disabled', !print.on.legend);
     for (const controls of shared) controls.render();
+    // A group with nothing left in it is not shown.
+    for (const each of groups) each.hidden = [...each.children].slice(1).every((content) => [...content.children].every((child) => (child as HTMLElement).hidden));
     sizeRow.hidden = format.value === 'svg';
     go.setAttribute('aria-disabled', String(busy));
     go.classList.toggle('busy', busy);

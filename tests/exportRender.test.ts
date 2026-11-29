@@ -206,3 +206,22 @@ describe('what is over an exported map', () => {
     expect(exportOverlay(snap, await exportScene(snap, OPTIONS), measure, null, LAND)).toEqual({ labels: [], marks: [], plate: expect.objectContaining({ frame: null, box: null }) });
   });
 });
+
+describe('the scene of a picture of another world', () => {
+  const mars = (): Snapshot => ({ ...snapshotOf('mollweide'), body: 'mars' });
+  const count = (pieces: ScenePiece[]) => pieces.reduce((n, piece) => n + piece.src.length / 2, 0);
+
+  test('is its bands over its lowest ground, with nothing of the Earth, and finer bands for a finer picture', async () => {
+    const coarse = await exportScene(mars(), OPTIONS);
+    expect(Object.keys(coarse.scene.layers).sort()).toEqual(['band0', 'band1', 'band2', 'band3', 'band4', 'band5', 'band6', 'drawings', 'graticule', 'ocean']);
+    const fine = await exportScene(mars(), { ...OPTIONS, detail: '50m' });
+    expect(count(fine.scene.layers.band3!)).toBeGreaterThan(2 * count(coarse.scene.layers.band3!));
+    // The finest the Earth has is the finest a world has: there is no third set of bands.
+    const finest = await exportScene(mars(), { ...OPTIONS, detail: '10m' });
+    expect(count(finest.scene.layers.band3!)).toBe(count(fine.scene.layers.band3!));
+  });
+
+  test('the Earth\'s is as it was', async () => {
+    expect(Object.keys((await exportScene(snapshotOf('mollweide'), OPTIONS)).scene.layers).sort()).toEqual(['coast', 'drawings', 'graticule', 'land', 'ocean']);
+  });
+});

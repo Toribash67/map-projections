@@ -1,9 +1,10 @@
-import type { LayerState, MapLayers } from '../layers/layers';
+import { BODIES, type Body } from '../bodies/body';
+import { DEFAULT_PRINT, type LayerState, type MapLayers } from '../layers/layers';
 import { getDef } from '../projections/catalog';
 import { controlsFor } from '../projections/controls';
 import type { Params, ProjectionState } from '../projections/types';
 import { PADDING } from '../screen/screen';
-import { layoutLegend, legendSections, placeLegend, sourcesOf, type Legend } from './legend';
+import { creditsOf, layoutLegend, legendSections, placeLegend, sourcesOf, type Legend } from './legend';
 
 export type Rect = { x: number; y: number; width: number; height: number };
 
@@ -11,6 +12,9 @@ export type Rect = { x: number; y: number; width: number; height: number };
 export const FRAME_MARGIN = 24;
 /** The margin round the fitted map: the map's own, and more where the picture has a frame. */
 export const paddingFor = (layers: LayerState | MapLayers): number => PADDING + ('frame' in layers.on && layers.on.frame ? FRAME_MARGIN : 0);
+
+/** The title a picture's box has: what was typed, or the world's name where the title was left as it is offered and the world is not the Earth. */
+export const titleFor = (layers: Pick<LayerState, 'title'>, body: Body): string => (body.bands && layers.title === DEFAULT_PRINT.title ? body.name : layers.title);
 
 /** A line of the title box: set about `x`, on the baseline `y`, with `gap` pixels added between its letters. */
 export type PlateLine = { text: string; size: number; weight: 400 | 500 | 700; gap: number; x: number; y: number };
@@ -75,9 +79,10 @@ type Draft = { text: string; size: number; weight: PlateLine['weight']; gap: num
  * box is as wide as its widest line, within limits; a line too wide for the widest box is lettered smaller.
  *
  * `named` is the projection the map is called by: its name as the list has it, and its parameters there. `measure` gives the width
- * of text in the plate's typeface.
+ * of text in the plate's typeface. `body` is the world the map is of, the Earth unless another is given: its name is the title
+ * where none was typed, and its legend and its sources are its own.
  */
-export function buildPlate(state: ProjectionState, named: { name: string; params: Params }, layers: LayerState, picture: Rect, measure: PlateMeasure): Plate {
+export function buildPlate(state: ProjectionState, named: { name: string; params: Params }, layers: LayerState, picture: Rect, measure: PlateMeasure, body: Body = BODIES.earth): Plate {
   const u = Math.sqrt(picture.width * picture.height) / 1000;
   const plate: Plate = { frame: null, frameWidth: FRAME_WIDTH * u, hairline: HAIRLINE * u, box: null, legend: null, credit: null };
   if (layers.on.frame) {
@@ -91,15 +96,17 @@ export function buildPlate(state: ProjectionState, named: { name: string; params
     down === 't' ? picture.y + edge : down === 'm' ? picture.y + (picture.height - height) / 2 : picture.y + picture.height - edge - height,
   ];
   // Whose the data is: Natural Earth's alone is said by the title box in its own words, and where there are others they are listed.
-  const sources = sourcesOf(layers);
-  const credit = sources.length > 1 ? `Data: ${sources.join(', ')}` : 'Made with Natural Earth';
-  if (layers.on.titleBox) plate.box = titleBox(state, named, layers, picture, measure, u, credit, placed);
+  const sources = sourcesOf(layers, body);
+  // Those that have to be named wherever the picture can name them.
+  const owing = creditsOf(layers, body);
+  const credit = owing.length > 0 ? `Data: ${sources.join(', ')}` : 'Made with Natural Earth';
+  if (layers.on.titleBox) plate.box = titleBox(state, named, titleFor(layers, body), layers, picture, measure, u, credit, placed);
 
   // The legend, where the picture has anything to explain. It says whose the data is if the title box is not there to.
-  const sections = layers.on.legend ? legendSections(layers) : [];
-  const owed = sources.length > 1 && !plate.box;
+  const sections = layers.on.legend ? legendSections(layers, body) : [];
+  const owed = owing.length > 0 && !plate.box;
   if (sections.length > 0) {
-    const legend = layoutLegend(sections, owed ? sources.slice(1).map((source, i) => (i === 0 ? `Data: ${source}` : source)) : [], u, measure);
+    const legend = layoutLegend(sections, owed ? owing.map((source, i) => (i === 0 ? `Data: ${source}` : source)) : [], u, measure);
     let [x, y] = placed(layers.legendCorner, legend.width, legend.height);
     const { box } = plate;
     // Where the two boxes would lie on one another, the legend moves under the title box, or over it where that is lower down.
@@ -120,6 +127,7 @@ export function buildPlate(state: ProjectionState, named: { name: string; params
 function titleBox(
   state: ProjectionState,
   named: { name: string; params: Params },
+  titled: string,
   layers: LayerState,
   picture: Rect,
   measure: PlateMeasure,
@@ -128,7 +136,7 @@ function titleBox(
   placed: (corner: string, width: number, height: number) => [number, number],
 ): NonNullable<Plate['box']> {
 
-  const [title, subtitle] = [layers.title.trim().toUpperCase(), layers.subtitle.trim().toUpperCase()];
+  const [title, subtitle] = [titled.trim().toUpperCase(), layers.subtitle.trim().toUpperCase()];
   const drafts: Draft[] = [];
   if (title) drafts.push({ text: title, size: 26, weight: 700, gap: 4, after: subtitle ? 8 : 12 });
   if (subtitle) drafts.push({ text: subtitle, size: 9, weight: 500, gap: 2.2, after: 12 });

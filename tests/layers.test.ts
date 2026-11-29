@@ -9,7 +9,7 @@ import { BODIES } from '../src/bodies/body';
 import { COARSE } from '../src/layers/layers';
 import { loadWaterFor, NO_DATA, withWater } from '../src/layers/mapData';
 import politicalColours from '../src/data/politicalColours.json';
-import { DEFAULT_LAYERS, DEFAULT_MAP_LAYERS, DEFAULT_PRINT, DRAW_ORDER, EARTH_ONLY, forBody, GROUND_NAMES, GROUNDS, grounded, LAYER_NAMES, layerNames, referenceCircles, sceneLayers, UNDER_GROUND, type LayerState, type MapData } from '../src/layers/layers';
+import { DEFAULT_LAYERS, DEFAULT_MAP_LAYERS, DEFAULT_PRINT, DRAW_ORDER, EARTH_ONLY, forBody, GROUND_NAMES, GROUNDS, grounded, LAYER_NAMES, layerNames, pictureLayers, referenceCircles, sceneLayers, UNDER_GROUND, type LayerState, type MapData } from '../src/layers/layers';
 import { pictureOf } from '../src/export/render';
 import { hasStandardLines, standardLines } from '../src/layers/standardLines';
 import type { Scene, ScenePiece } from '../src/morph/scene';
@@ -421,5 +421,22 @@ describe('the layers of another world', () => {
     expect(names.slice(0, 8)).toEqual(['ocean', 'band0', 'band1', 'band2', 'band3', 'band4', 'band5', 'band6']);
     const style = bodyStyle(mapStyle('light'), mars);
     expect(DRAW_ORDER.slice(1, 8).map((entry) => entry.fill!(style))).toEqual(mars.bands!.colours.slice(1));
+  });
+});
+
+describe('a picture of a world', () => {
+  const map = { layers: DEFAULT_MAP_LAYERS } as never as Parameters<typeof pictureOf>[0];
+  const print = { ...DEFAULT_PRINT, ground: 'satellite' as const, cover: 'height' as const, on: { ...DEFAULT_PRINT.on, rivers: true } };
+
+  test('of another world has none of the Earth\'s layers, whatever was chosen for the Earth, and what was chosen is not changed', () => {
+    const snap = pictureOf({ ...map, body: 'mars' }, print);
+    expect([snap.body, snap.layers.ground, snap.layers.cover, snap.layers.on.rivers, snap.layers.on.land, snap.layers.on.height]).toEqual(['mars', 'drawn', 'none', false, false, true]);
+    expect([print.ground, print.cover, print.on.rivers]).toEqual(['satellite', 'height', true]);
+  });
+
+  test('of the Earth is as its ground leaves it', () => {
+    const snap = pictureOf({ ...map, body: 'earth' }, print);
+    expect(snap.layers).toEqual(grounded(pictureLayers(DEFAULT_MAP_LAYERS, print)));
+    expect([snap.body, snap.layers.ground, snap.layers.on.rivers]).toEqual(['earth', 'satellite', true]);
   });
 });
