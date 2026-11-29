@@ -1,7 +1,8 @@
 import { expect, test } from 'vitest';
 import type { Scene, SceneIndicatrix, ScenePiece } from '../src/morph/scene';
 import { drawScene } from '../src/render/draw';
-import { mapStyle } from '../src/render/style';
+import { BODIES } from '../src/bodies/body';
+import { bodyStyle, mapStyle } from '../src/render/style';
 import { INDICATRIX_RADIUS } from '../src/tissot/indicatrix';
 
 // The tests run in light mode, as the browser is told to, unless one says otherwise.
@@ -467,4 +468,12 @@ test('draw: with no shore in the scene a graticule under the land is drawn whole
   drawScene(ctx, scene, 0, LIGHT_STYLE);
   expect(ops.some((o) => o.op === 'clip')).toBe(false);
   expect(ops.find((o) => o.style === LIGHT_STYLE.graticule)!.clips).toBe(0);
+});
+
+test('draw: another world is its lowest ground and then its bands, each filled in its colour and none with a line round it', () => {
+  const { ctx, ops } = recordingContext();
+  const scene: Scene = { layers: { ocean: [bigOcean()], band0: [piece(square(0), square(0))], band1: [piece(square(2), square(2))] }, indicatrices: [] };
+  drawScene(ctx, scene, 0, bodyStyle(LIGHT_STYLE, BODIES.mars));
+  expect(painted(ops).filter((o) => o.op === 'fill').map((o) => o.style)).toEqual(['#f3e2c8', '#e8c9a4', '#dcae84']);
+  expect(painted(ops).filter((o) => o.op === 'stroke')).toEqual([]);
 });

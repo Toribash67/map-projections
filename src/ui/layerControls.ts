@@ -10,6 +10,7 @@ import { tip } from './tooltip';
 
 const TIPS: Record<MapLayerId, string> = {
   land: 'The land, filled',
+  height: 'How high the ground is, in bands from the lowest to the highest',
   coast: 'The coastlines',
   graticule: 'Meridians and parallels',
   borders: 'The borders between countries',

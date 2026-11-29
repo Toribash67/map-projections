@@ -5,17 +5,18 @@ import { COAST, GRATICULE, LAND } from '../src/data/land';
 import { BORDERS, colourIndex, POLITICAL, politicalOf } from '../src/data/countries';
 import { loadDetail } from '../src/data/detail';
 import { loadWater, RIVER_WEIGHTS } from '../src/data/water';
+import { BODIES } from '../src/bodies/body';
 import { COARSE } from '../src/layers/layers';
-import { loadWaterFor, withWater } from '../src/layers/mapData';
+import { loadWaterFor, NO_DATA, withWater } from '../src/layers/mapData';
 import politicalColours from '../src/data/politicalColours.json';
-import { DEFAULT_LAYERS, DEFAULT_MAP_LAYERS, DEFAULT_PRINT, DRAW_ORDER, GROUND_NAMES, GROUNDS, grounded, sceneLayers, UNDER_GROUND, type LayerState } from '../src/layers/layers';
+import { DEFAULT_LAYERS, DEFAULT_MAP_LAYERS, DEFAULT_PRINT, DRAW_ORDER, EARTH_ONLY, forBody, GROUND_NAMES, GROUNDS, grounded, LAYER_NAMES, layerNames, referenceCircles, sceneLayers, UNDER_GROUND, type LayerState, type MapData } from '../src/layers/layers';
 import { pictureOf } from '../src/export/render';
 import { hasStandardLines, standardLines } from '../src/layers/standardLines';
 import type { Scene, ScenePiece } from '../src/morph/scene';
 import { compile, stateForStop } from '../src/projections/compile';
 import type { CompiledProjection, LonLat, Orientation } from '../src/projections/types';
 import { drawScene } from '../src/render/draw';
-import { mapStyle } from '../src/render/style';
+import { bodyStyle, mapStyle } from '../src/render/style';
 import { stopOf } from './stopOf';
 
 const compiled = (id: string, orientation: Partial<Orientation> = {}, params: Record<string, number> = {}): CompiledProjection => {
@@ -121,7 +122,7 @@ describe('the layers of a scene', () => {
     expect(layers.land).toBe(LAND);
     expect(layers.coast).toBe(COAST);
     expect(layers.drawings).toBe(NONE);
-    expect(DEFAULT_MAP_LAYERS.on).toEqual({ land: true, coast: true, graticule: true, borders: false, political: false, tissot: false, standard: false, reference: false, drawings: true });
+    expect(DEFAULT_MAP_LAYERS.on).toEqual({ land: true, height: true, coast: true, graticule: true, borders: false, political: false, tissot: false, standard: false, reference: false, drawings: true });
     // Of what only a picture has, nothing is on but the legend, which has nothing to say until something else is.
     expect(Object.entries(DEFAULT_PRINT.on).filter(([, on]) => on)).toEqual([['legend', true]]);
     expect(DEFAULT_LAYERS.on).toEqual({ ...DEFAULT_MAP_LAYERS.on, ...DEFAULT_PRINT.on });
@@ -262,7 +263,8 @@ describe('drawing the layers', () => {
   test('bottom to top: sea, land or the political colours, graticule, reference circles, borders, coast, standard lines, drawings', () => {
     const numbered = (name: string, count: number) => Array.from({ length: count }, (_, i) => `${name}${i}`);
     expect(DRAW_ORDER.map((entry) => entry.layer)).toEqual([
-      'ocean', ...numbered('depth', 4), 'graticuleUnder', 'land', 'countries', ...numbered('political', 5),
+      // Another world's bands lie on its lowest ground, which is where the sea is.
+      'ocean', ...numbered('band', 7), ...numbered('depth', 4), 'graticuleUnder', 'land', 'countries', ...numbered('political', 5),
       // What colours the land in place of the countries, and the ice over it all.
       ...numbered('height', 6), ...numbered('biomes', 14), ...numbered('climate', 13), 'ice',
       ...numbered('rivers', 4), 'lakes', 'graticule', 'zonesOdd', 'zonesPart', 'zoneLines', 'reference', 'dateLine', 'provinces', 'borders', 'coast', 'plates',
@@ -366,5 +368,58 @@ describe('the ground of a picture', () => {
     expect([snap.layers.cover, snap.layers.on.depth, snap.layers.on.land]).toEqual(['none', false, false]);
     expect([print.cover, print.on.depth]).toEqual(['height', true]);
     expect(pictureOf({ layers: DEFAULT_MAP_LAYERS } as never, { ...print, ground: 'drawn' }).layers.on.depth).toBe(true);
+  });
+});
+
+describe('the layers of another world', () => {
+  const mars = BODIES.mars;
+  const mollweide = compiled('mollweide');
+  // Seven polygons of the tests' own: a square about the origin for each band, each within the one before it.
+  const [A, B, C, D, E, F, G] = [70, 60, 50, 40, 30, 20, 10].map((r): GeoJSON.Polygon => ({ type: 'Polygon', coordinates: [[[-r, -r], [-r, r], [r, r], [r, -r], [-r, -r]]] }));
+  const data: MapData = { ...NO_DATA, bands: [A!, B!, C!, D!, E!, F!, G!] };
+  const every = { ...DEFAULT_LAYERS, on: Object.fromEntries(Object.keys(DEFAULT_LAYERS.on).map((id) => [id, true])) as LayerState['on'] };
+
+  test('are its height, and what depends only on the sphere', () => {
+    expect(layerNames(BODIES.earth)).toEqual(LAYER_NAMES);
+    expect(layerNames(mars)).toEqual([['height', 'Height'], ['graticule', 'Graticule'], ['tissot', 'Tissot indicatrices'], ['standard', 'Standard lines'], ['reference', 'Reference circles'], ['drawings', 'Drawings']]);
+    expect(DEFAULT_MAP_LAYERS.on.height).toBe(true);
+  });
+
+  test('its scene is its bands over its lowest ground, with nothing of the Earth whatever is switched on', () => {
+    const layers = sceneLayers(forBody(every, mars), [mollweide], NONE, data, mars);
+    // Mollweide has no parallel of true scale, so no standard lines; the equirectangular map has, and they are a world's too.
+    expect(Object.keys(layers).sort()).toEqual(['band0', 'band1', 'band2', 'band3', 'band4', 'band5', 'band6', 'drawings', 'graticule', 'ocean', 'reference']);
+    expect(Object.keys(sceneLayers(forBody(every, mars), [compiled('equirectangular')], NONE, data, mars)).sort()).toEqual(['band0', 'band1', 'band2', 'band3', 'band4', 'band5', 'band6', 'drawings', 'graticule', 'ocean', 'reference', 'standard']);
+    expect(layers.band3).toBe(D);
+    expect(layers.reference).toBe(referenceCircles(25.19));
+  });
+
+  test('with Height off it is its lowest ground alone, and Land hidden on the Earth does not hide it', () => {
+    const off = { ...DEFAULT_LAYERS, on: { ...DEFAULT_LAYERS.on, height: false } };
+    expect(Object.keys(sceneLayers(off, [mollweide], NONE, data, mars)).filter((name) => name.startsWith('band'))).toEqual([]);
+    const noLand = { ...DEFAULT_LAYERS, on: { ...DEFAULT_LAYERS.on, land: false } };
+    expect(sceneLayers(noLand, [mollweide], NONE, data, mars).band0).toBe(A);
+    // And the Earth has no bands, and is as it was.
+    expect(sceneLayers(DEFAULT_LAYERS, [mollweide], NONE)).toEqual(sceneLayers(DEFAULT_LAYERS, [mollweide], NONE, COARSE, BODIES.earth));
+    expect(Object.keys(sceneLayers(DEFAULT_LAYERS, [mollweide], NONE)).some((name) => name.startsWith('band'))).toBe(false);
+  });
+
+  test('before its bands have come it is its lowest ground and its graticule', () => {
+    expect(Object.keys(sceneLayers(DEFAULT_LAYERS, [mollweide], NONE, NO_DATA, mars)).sort()).toEqual(['drawings', 'graticule', 'ocean']);
+  });
+
+  test('a picture of it has none of the Earth\'s layers, and one of the Earth has all it had', () => {
+    const picture = forBody({ ...every, cover: 'biomes', ground: 'satellite' }, mars);
+    for (const id of EARTH_ONLY) expect(picture.on[id], id).toBe(false);
+    expect([picture.cover, picture.ground]).toEqual(['none', 'drawn']);
+    expect([picture.on.height, picture.on.graticule, picture.on.legend, picture.on.titleBox, picture.on.frame, picture.on.degrees]).toEqual([true, true, true, true, true, true]);
+    expect(forBody(every, BODIES.earth)).toBe(every);
+  });
+
+  test('the bands are painted straight after the lowest ground, each in its colour', () => {
+    const names = DRAW_ORDER.map((entry) => entry.layer);
+    expect(names.slice(0, 8)).toEqual(['ocean', 'band0', 'band1', 'band2', 'band3', 'band4', 'band5', 'band6']);
+    const style = bodyStyle(mapStyle('light'), mars);
+    expect(DRAW_ORDER.slice(1, 8).map((entry) => entry.fill!(style))).toEqual(mars.bands!.colours.slice(1));
   });
 });

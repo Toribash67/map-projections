@@ -1,3 +1,5 @@
+import { loadBands, type BandDetail } from '../bodies/bands';
+import type { BodyId } from '../bodies/body';
 import { bordersOf, politicalOf } from '../data/countries';
 import { loadDetail, type Detail } from '../data/detail';
 import { loadWater, waterNow } from '../data/water';
@@ -32,6 +34,28 @@ export function loadMapData(level: Detail): Promise<MapData> {
     loaded.set(level, data);
     // A fetch that failed is not kept: the next asking tries again.
     data.catch(() => loaded.delete(level));
+  }
+  return data;
+}
+
+const NOTHING: GeoJSON.GeometryCollection = { type: 'GeometryCollection', geometries: [] };
+/** A world with nothing fetched yet: no land, no coast, no bands. */
+export const NO_DATA: MapData = { land: NOTHING, coast: NOTHING, borders: NOTHING, political: [] };
+
+const bodies = new Map<string, Promise<MapData>>();
+
+/**
+ * What a world is drawn from: the Earth's coarse data or its 50m; another world's bands, coarse for a map that moves or fine for a
+ * close look and for a picture. The same object each time; a fetch that failed is not kept, and the next asking tries again.
+ */
+export function loadBodyData(id: BodyId, detail: BandDetail): Promise<MapData> {
+  if (id === 'earth') return loadMapData(detail === 'coarse' ? '110m' : '50m');
+  const key = `${id}-${detail}`;
+  let data = bodies.get(key);
+  if (!data) {
+    data = loadBands(id, detail).then((bands): MapData => ({ ...NO_DATA, bands }));
+    bodies.set(key, data);
+    data.catch(() => bodies.delete(key));
   }
   return data;
 }

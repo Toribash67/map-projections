@@ -6,7 +6,8 @@ import { buildOverlay, overlayToSvg } from '../src/overlay/overlay';
 import { stopOf } from './stopOf';
 import { DEFAULT_LAYERS, DRAW_ORDER, grounded, sceneLayers } from '../src/layers/layers';
 import { buildScene } from '../src/morph/scene';
-import { mapStyle, overPicture } from '../src/render/style';
+import { BODIES } from '../src/bodies/body';
+import { bodyStyle, mapStyle, overPicture } from '../src/render/style';
 import { member, ringsOf, VIEW } from './sceneSupport';
 
 const STYLE = mapStyle('light');
@@ -278,4 +279,16 @@ describe('what is over a map, as SVG', () => {
     // With no typeface to carry, there is no style.
     expect(overlayToSvg(overlay, STYLE, '')[0]).not.toContain('<style>');
   });
+});
+
+test('another world as SVG has a group for each band after its lowest ground, each filled in its colour', () => {
+  const m = member('mollweide');
+  const band = (r: number): GeoJSON.Polygon => ({ type: 'Polygon', coordinates: [[[-r, -r], [-r, r], [r, r], [r, -r], [-r, -r]]] });
+  const marsScene = buildScene({ ocean: { type: 'Sphere' } as unknown as GeoJSON.GeoJsonObject, band0: band(40), band1: band(20) }, [m], null, false);
+  const text = sceneToSvg(marsScene, bodyStyle(STYLE, BODIES.mars), VIEW, { background: null, lineScale: 1 });
+  expect([...text.matchAll(/<g id="([^"]+)"/g)].map((found) => found[1])).toEqual(['ocean', 'band0', 'band1']);
+  expect(groupOf(text, 'ocean')).toContain('fill="#f3e2c8"');
+  expect(groupOf(text, 'band0')).toContain('fill="#e8c9a4"');
+  expect(groupOf(text, 'band1')).toContain('fill="#dcae84"');
+  expect(text).not.toContain('stroke=');
 });

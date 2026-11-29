@@ -1,5 +1,5 @@
 import { geoGraticule } from 'd3-geo';
-import { BODIES } from '../bodies/body';
+import { BODIES, type Body } from '../bodies/body';
 import { BORDERS, POLITICAL } from '../data/countries';
 import { COAST, LAND } from '../data/land';
 import { RIVER_WEIGHTS } from '../data/water';
@@ -9,8 +9,11 @@ import type { CompiledProjection, LonLat } from '../projections/types';
 import type { Style } from '../render/style';
 import { standardLines } from './standardLines';
 
-/** The layers of the map as it is explored: what is drawn on every frame, and morphs with the map. */
-export type MapLayerId = 'land' | 'coast' | 'graticule' | 'borders' | 'political' | 'tissot' | 'standard' | 'reference' | 'drawings';
+/**
+ * The layers of the map as it is explored: what is drawn on every frame, and morphs with the map. `height` is another world's bands,
+ * as `land` is the Earth's land: a switch of its own, so that hiding the Earth's land does not hide Mars.
+ */
+export type MapLayerId = 'land' | 'height' | 'coast' | 'graticule' | 'borders' | 'political' | 'tissot' | 'standard' | 'reference' | 'drawings';
 /**
  * What only a picture for export has: the finer layers of land and sea, which are too heavy to move; the layers that say something
  * of the world, its ice, time zones, plates and the borders within countries; what is marked on it, cities, peaks, volcanoes and
@@ -72,7 +75,7 @@ export interface LayerState extends Omit<MapLayers, 'on'>, Omit<PrintLayers, 'on
 }
 
 export const DEFAULT_MAP_LAYERS: MapLayers = {
-  on: { land: true, coast: true, graticule: true, borders: false, political: false, tissot: false, standard: false, reference: false, drawings: true },
+  on: { land: true, height: true, coast: true, graticule: true, borders: false, political: false, tissot: false, standard: false, reference: false, drawings: true },
   graticuleStep: 10,
   graticuleUnder: false,
 };
@@ -128,12 +131,36 @@ export const LAYER_NAMES: [MapLayerId, string][] = [
   ['drawings', 'Drawings'],
 ];
 
+/** What a world drawn in bands has of them: its height in place of the land, and what depends only on the sphere. */
+const BAND_LAYER_NAMES: [MapLayerId, string][] = [['height', 'Height'], ...LAYER_NAMES.filter(([id]) => ['graticule', 'tissot', 'standard', 'reference', 'drawings'].includes(id))];
+
+/** The layers of the map itself that a world has, in the order they are listed, with what each is called. */
+export const layerNames = (body: Body): [MapLayerId, string][] => (body.bands ? BAND_LAYER_NAMES : LAYER_NAMES);
+
+/** What a picture of any world can have of what only a picture has: the rest say something of the Earth. */
+const ANY_WORLD: readonly LayerId[] = ['degrees', 'legend', 'frame', 'titleBox'];
+/** Every layer that is the Earth's alone: its land, coast and countries, and all that only a picture has but what is written and drawn round any map. */
+export const EARTH_ONLY: readonly LayerId[] = ['land', 'coast', 'borders', 'political', ...(Object.keys(DEFAULT_PRINT.on) as LayerId[]).filter((id) => !ANY_WORLD.includes(id))];
+
+/**
+ * The layers a picture of a world really has. On another world none of the Earth's are on, the land is not coloured and the ground
+ * is drawn, whatever was chosen: what was chosen is kept as it is, for when the Earth is come back to. The Earth's are as given.
+ */
+export function forBody(layers: LayerState, body: Body): LayerState {
+  if (!body.bands) return layers;
+  const on = { ...layers.on };
+  for (const id of EARTH_ONLY) on[id] = false;
+  return { ...layers, on, cover: 'none', ground: 'drawn' };
+}
+
 /** The land, coast and countries a map is drawn from: the coarse ones the app starts with, or finer ones fetched for a close look or an export. */
 export interface MapData {
   land: GeoJSON.GeoJsonObject;
   coast: GeoJSON.GeoJsonObject;
   borders: GeoJSON.GeoJsonObject;
   political: GeoJSON.GeoJsonObject[];
+  /** Another world's bands of height, the lowest first, once they have been fetched: the Earth has none. */
+  bands?: GeoJSON.GeoJsonObject[];
   /** Rivers by how heavy they are drawn, lakes, and the sea by depth: each is there once it has been fetched. See `withWater`. */
   rivers?: GeoJSON.GeoJsonObject[];
   lakes?: GeoJSON.GeoJsonObject;
@@ -214,10 +241,22 @@ export const COVER_NAMES: Record<Cover, string> = { none: 'As on the map', heigh
  *
  * The map as it is explored has only its own layers; a picture for export has the rest too. Where its land is coloured by its
  * height, its biomes or its climates, the land itself is under them whatever the map shows, and the political colours are not there.
+ *
+ * A world that is drawn in bands has its lowest ground where the Earth has its sea, its bands where they are on and have come, and
+ * what depends only on the sphere: the graticule, its own reference circles, the standard lines and the drawings. It has nothing
+ * else, whatever is on, and its graticule is never under anything, as there is no land for it to lie under.
  */
-export function sceneLayers(state: MapLayers | LayerState, maps: CompiledProjection[], drawings: GeoJSON.GeoJsonObject, data: MapData = COARSE): Record<string, GeoJSON.GeoJsonObject> {
+export function sceneLayers(state: MapLayers | LayerState, maps: CompiledProjection[], drawings: GeoJSON.GeoJsonObject, data: MapData = COARSE, body: Body = BODIES.earth): Record<string, GeoJSON.GeoJsonObject> {
   const on: MapLayers['on'] & Partial<PrintLayers['on']> = state.on;
   const layers: Record<string, GeoJSON.GeoJsonObject> = { ocean: OCEAN };
+  if (body.bands) {
+    if (on.height) data.bands?.forEach((higher, i) => (layers[`band${i}`] = higher));
+    if (on.graticule) layers.graticule = graticule(state.graticuleStep);
+    if (on.reference) layers.reference = referenceCircles(body.tilt);
+    putStandard(layers, on.standard, maps);
+    if (on.drawings) layers.drawings = drawings;
+    return layers;
+  }
   if (on.depth) data.depth?.forEach((deeper, i) => (layers[`depth${i}`] = deeper));
   const cover = 'cover' in state ? state.cover : 'none';
   if (cover !== 'none') {
@@ -234,26 +273,30 @@ export function sceneLayers(state: MapLayers | LayerState, maps: CompiledProject
   // the lines are kept outside it, and are over the sea only, as they are on land that is drawn.
   if (on.graticule && state.graticuleUnder && 'ground' in state && state.ground === 'satellite') layers.shore = data.land;
   if (on.zones && data.zones) [layers.zonesOdd, layers.zonesPart, layers.zoneLines] = [data.zones.odd, data.zones.part, data.zones.lines];
-  if (on.reference) layers.reference = referenceCircles(BODIES.earth.tilt);
+  if (on.reference) layers.reference = referenceCircles(body.tilt);
   if (on.dateLine && data.dateline) layers.dateLine = data.dateline;
   if (on.provinces && data.provinces) layers.provinces = data.provinces;
   if (on.plates && data.plates) layers.plates = data.plates;
   if (on.borders) layers.borders = data.borders;
   if (on.coast) layers.coast = data.coast;
-  if (on.standard) {
-    const put = (name: string, lines: (GeoJSON.MultiLineString | null)[]) => {
-      const found = lines.filter((l): l is GeoJSON.MultiLineString => l !== null);
-      if (found.length === 1) layers[name] = found[0]!;
-      else if (found.length > 1) layers[name] = { type: 'GeometryCollection', geometries: found } as GeoJSON.GeometryCollection;
-    };
-    if (maps.length === 1) put('standard', [standardLines(maps[0]!)]);
-    else {
-      put('standardOut', maps.slice(0, -1).map(standardLines));
-      put('standardIn', [standardLines(maps.at(-1)!)]);
-    }
-  }
+  putStandard(layers, on.standard, maps);
   if (on.drawings) layers.drawings = drawings;
   return layers;
+}
+
+/** The standard lines of the maps on screen, where they are on: one set for a map at rest, and two in a morph. */
+function putStandard(layers: Record<string, GeoJSON.GeoJsonObject>, on: boolean, maps: CompiledProjection[]): void {
+  if (!on) return;
+  const put = (name: string, lines: (GeoJSON.MultiLineString | null)[]) => {
+    const found = lines.filter((l): l is GeoJSON.MultiLineString => l !== null);
+    if (found.length === 1) layers[name] = found[0]!;
+    else if (found.length > 1) layers[name] = { type: 'GeometryCollection', geometries: found } as GeoJSON.GeometryCollection;
+  };
+  if (maps.length === 1) put('standard', [standardLines(maps[0]!)]);
+  else {
+    put('standardOut', maps.slice(0, -1).map(standardLines));
+    put('standardIn', [standardLines(maps.at(-1)!)]);
+  }
 }
 
 type ColourOf = (style: Style) => string;
@@ -292,6 +335,7 @@ export interface Painted {
 const POLITICAL_LAYERS = [0, 1, 2, 3, 4].map((i) => `political${i}`);
 const political = (i: number): Painted => ({ layer: `political${i}`, fill: (s) => s.political[i]!, seam: true });
 const river = (i: number): Painted => ({ layer: `rivers${i}`, stroke: (s) => s.rivers, width: (s) => s.riversWidth * RIVER_WEIGHTS[i]! });
+const band = (i: number): Painted => ({ layer: `band${i}`, fill: (s) => s.bands[i]!, seam: true });
 const depth = (i: number): Painted => ({ layer: `depth${i}`, fill: (s) => s.depth[i]!, seam: true });
 /** A class of the land, of those that colour it: drawn within the land, whose coast is finer than its own. */
 const cover = (layer: string, fill: ColourOf): Painted => ({ layer, fill, seam: true, within: 'land' });
@@ -303,6 +347,9 @@ const standard = (layer: string, taper?: Painted['taper']): Painted => ({ layer,
  */
 export const DRAW_ORDER: Painted[] = [
   { layer: 'ocean', fill: (s) => s.ocean, seam: true },
+  // Another world's bands of height, over its lowest ground, which is its `ocean`: each lies within the one before it, so painted
+  // in turn they are steps. No line is drawn round a band.
+  ...[0, 1, 2, 3, 4, 5, 6].map(band),
   // Each depth lies within the one before it, so painted in turn they are steps.
   ...[0, 1, 2, 3].map(depth),
   { layer: 'graticuleUnder', stroke: (s) => s.graticule, width: (s) => s.graticuleWidth, outside: 'shore' },
