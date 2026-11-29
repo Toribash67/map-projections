@@ -12,7 +12,8 @@
     "colours": "node scripts/political-colours.mjs",
     "natural-earth": "node scripts/natural-earth.mjs",
     "world-data": "node --max-old-space-size=8192 scripts/world-data.mjs",
-    "satellite": "node scripts/satellite.mjs"
+    "satellite": "node scripts/satellite.mjs",
+    "bodies": "node scripts/bodies.mjs"
   },
   "repository": {
     "type": "git",

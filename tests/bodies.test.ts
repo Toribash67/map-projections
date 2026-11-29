@@ -1,8 +1,12 @@
+import { geoArea, geoContains } from 'd3-geo';
 import { expect, test } from 'vitest';
-import { BODIES, BODY_IDS, isBody } from '../src/bodies/body';
+import { bandsNow, loadBands } from '../src/bodies/bands';
+import { BODIES, BODY_IDS, isBody, POINT_LIMIT } from '../src/bodies/body';
+import { buildScene } from '../src/morph/scene';
 import { referenceCircles } from '../src/layers/layers';
 import { bodyStyle, mapStyle, styleOf } from '../src/render/style';
 import { resolvePalette } from '../src/theme/themes';
+import { member } from './sceneSupport';
 
 test('every world has a name, a size and a tilt, and another world seven levels and eight colours', () => {
   expect(BODY_IDS).toEqual(['earth', 'mars']);
@@ -34,4 +38,47 @@ test('a world brings its ground and its lines to a style, and a theme brings the
     expect(bodyStyle(style, BODIES.mars)).toBe(mars);
   }
   expect(light.bands).toEqual([]);
+});
+
+const points = (bands: GeoJSON.MultiPolygon[]) => bands.reduce((n, band) => n + band.coordinates.reduce((m, polygon) => m + polygon.reduce((k, ring) => k + ring.length, 0), 0), 0);
+
+test('Mars has a band to a level, each within the one before it, none off the sheet, and few enough points to move', async () => {
+  const [coarse, fine] = [await loadBands('mars', 'coarse'), await loadBands('mars', 'fine')];
+  for (const bands of [coarse, fine]) {
+    expect(bands).toHaveLength(7);
+    for (const band of bands) for (const polygon of band.coordinates) for (const ring of polygon) for (const [lon, lat] of ring) expect(Math.abs(lon!) <= 180 && Math.abs(lat!) <= 90).toBe(true);
+    // Each lies within the one before it: a higher band is smaller. Measured as tests/world.test.ts measures the Earth's heights.
+    const areas = bands.map((band) => band.coordinates.reduce((sum, polygon) => sum + geoArea({ type: 'Polygon', coordinates: polygon }), 0));
+    for (let i = 1; i < areas.length; i++) expect(areas[i]!).toBeLessThan(areas[i - 1]!);
+    // Wound as the cut reads it. Wound the other way these shares would be what is left of the globe: about two fifths of Mars
+    // is over 500 m, and nearly all of it over -4000 m. (A band of Mars may be more than half the globe, as none of the Earth's is.)
+    expect(areas[3]! / (4 * Math.PI)).toBeGreaterThan(0.35);
+    expect(areas[3]! / (4 * Math.PI)).toBeLessThan(0.5);
+    expect(areas[0]! / (4 * Math.PI)).toBeGreaterThan(0.75);
+    expect(areas[0]! / (4 * Math.PI)).toBeLessThan(0.97);
+  }
+  expect(points(coarse)).toBeLessThanOrEqual(POINT_LIMIT);
+  expect(points(fine)).toBeGreaterThan(points(coarse));
+  // Olympus Mons is in the highest band, and the floor of Hellas in none.
+  expect(geoContains(coarse[6]!, [-133.8, 18.65])).toBe(true);
+  expect(geoContains(coarse[0]!, [70, -42])).toBe(false);
+  expect(await loadBands('mars', 'coarse')).toBe(coarse);
+  expect(bandsNow('mars', 'coarse')).toBe(coarse);
+});
+
+// Every file of every world, as its text: read as tests/world.test.ts reads the Earth's.
+const texts = import.meta.glob<string>('../src/data/bodies/*.json', { query: '?raw', import: 'default' });
+
+test('no file of a world is more than two megabytes', async () => {
+  expect(Object.keys(texts).sort()).toEqual(['../src/data/bodies/mars-coarse.json', '../src/data/bodies/mars-fine.json']);
+  for (const [name, text] of Object.entries(texts)) expect((await text()).length, name).toBeLessThan(2 * 1024 * 1024);
+});
+
+test('Mars\'s bands are cut on every map without a throw, the most interrupted and one with a pole in the middle among them', async () => {
+  const bands = await loadBands('mars', 'coarse');
+  for (const id of ['goode', 'butterfly', 'peirce', 'globe', 'mercator', 'azimuthal-equidistant']) {
+    const m = member(id, id === 'azimuthal-equidistant' ? { lon: 0, lat: 90, tilt: 0 } : undefined);
+    const scene = buildScene(Object.fromEntries(bands.map((band, i) => [`band${i}`, band])), [m], null, false);
+    expect(scene.layers.band0!.length, id).toBeGreaterThan(0);
+  }
 });
