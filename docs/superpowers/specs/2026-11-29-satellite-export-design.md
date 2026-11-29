@@ -1,111 +1,199 @@
 # Map Projections Explorer, satellite picture for export: Design
 
 Builds on `2026-11-15-export-view-design.md` and `2026-11-16-world-layers-design.md`. Where
-they disagree, this one wins. Status: proposed, not yet built.
+they disagree, this one wins. Status: proposed, not yet built. Rewritten on 2026-11-29 after
+a review against the code; what the review changed is listed at the end.
+
 Source of the request: the owner, on 2026-11-29: "satellite as an option just used when
-exporting, not when morphing", and the note that the source must be finer than the export
-because stretched regions grow, such as the poles on Mercator. What the owner chose is
-marked *(owner)*; the rest is *(our call)*.
+exporting, not when morphing"; the source must be finer than the export, because stretched
+regions grow, such as the poles on Mercator; vector layers such as borders should lie over
+the picture; and the finer pictures can be served from the owner's own server, though the
+app should stay a static site that needs none. What the owner chose is marked *(owner)*;
+the rest is *(our call)*.
 
 ## Intent
 
-A satellite picture of the Earth as a base layer, but only in the picture for export. A
-picture is made once and need not keep up with a drag, so the costs that kept the satellite
-out of the map as it is explored (a warped image cut along the same seams as the shapes,
-and a frame rate to keep) do not arise. The map as it is explored stays as it is.
+A satellite picture of the Earth as the ground of a picture for export. A picture is made
+once and need not keep up with a drag, so what kept the satellite off the map as it is
+explored does not arise. The map as it is explored stays as it is.
 
-## What is decided
+## Two phases
 
-**Where it appears** *(owner)*: only in the export view and the files it writes (PNG and
-SVG). Never during a morph, and never on the map as it is explored.
+**Phase one** ships with the site and needs nothing else: a picture 8,192 px across, in the
+repository. It is sharp for a screen and a 4K export of the whole world and soft at A1.
 
-**Where it sits**: under every vector layer. Coast, borders, graticule, rivers, names and
-marks are drawn over it. The themes do not colour the picture; the layers over it keep
-their colours *(our call)*.
+**Phase two** adds finer pictures from a server of the owner's *(owner)*, down to about
+600 m to a pixel. The site does not depend on it: with the server away, phase one is what
+there is. Phase two changes no code path of phase one, only how fine a level can be asked
+for and where it is fetched from.
 
-**Option**: a **Satellite** choice in the export view's layers, off by default, kept
-between visits like the others.
+## The picture's ground
 
-**Outlines over the picture** *(our call)*: the vector layers are drawn over the satellite,
-so borders and coast can be shown on top of it. Turning the satellite on also turns on
-the coast and the country borders, in a light colour that stands out from the picture.
-They can be switched off in the layers panel as usual. The outline colour is a colour of
-its own, set separately from the land colour, so that it can be chosen to suit the
-picture. Names and marks over the picture are drawn with a backing stroke, so that they
-read against bright and dark terrain alike. Nothing else changes in the layers.
+The export view has a choice, **Ground**: **Drawn** (as now) or **Satellite**. It belongs to
+the picture, is Drawn by default, and is kept between visits. *(our call: a choice of
+ground and not a layer, because the satellite takes the place of the fills.)*
 
-**How it is drawn**: a WebGL pass. For each output pixel, the projection is inverted to a
-longitude and latitude, and the picture is looked up there. This is per projection, and
-the same inverse the app already uses for the cursor (`screenToLonLat`) is the reference
-for the result. A CPU pass over a 7,000 × 5,000 image is too slow to be the route
-*(our call)*.
+With Satellite:
 
-**Resolution** *(our call)*: the source is tiled, as a pyramid of levels. The level needed is
-set by the most stretched part of what is shown, not by the output size alone:
+- The picture takes the place of the sea, the land, the political colours, the land
+  colours (height, biomes, climates), the depth of the sea, the lakes and the ice. None is
+  drawn, and their switches are shown as having no effect. What was chosen for them is
+  kept, and is back with Drawn.
+- Everything else is drawn over the picture as it is switched: coast, borders, provinces,
+  graticule, rivers, time zones, plates, marks, drawings, indicatrices, names, the legend,
+  the frame and the title box *(owner: borders and the like over the picture)*.
+- Choosing Satellite switches nothing else on or off. The coast and the borders are the
+  map's own layers, and a change to them in the export view is a change to the map.
+- Lines and lettering over the picture are not in the theme's colours, which are chosen
+  against the theme's land and sea. There is one colour, **Over the picture**, for every
+  line, and the lettering is in it with an edge of the opposite lightness round each
+  letter, so that it reads on snow and on sea alike. Light by default; it can be set.
+  What is in the accent colour (drawings, plates, volcanoes, earthquakes, indicatrices)
+  stays in it, as the accent is chosen to stand out from anything. The degrees, the
+  legend, the frame and the title box are on the page and not on the picture, and are as
+  they were.
+- Outside the map's outline is the background, as now: the page's colour or nothing.
 
-- The source must be sampled at the output's pixel size divided by the local scale. The
-  local scale is the factor by which the map stretches the ground at that point: on
-  Mercator, sec φ.
-- At the equator, a full-world A1 export (about 7,000 px across, roughly 19.5 px per
-  degree) needs about 5.7 km of ground per source pixel. At 85° on Mercator the same output
-  needs about 500 m.
-- A single uniform image covering that would need about eleven times the equatorial
-  density, roughly 80,000 px across. So a tile pyramid is required, and the tile level is
-  chosen per region from the local scale.
-- The finest level is the source's own finest resolution. For NASA Blue Marble that is
-  about 500 m per pixel *(to be checked when the source is chosen)*. That is roughly what a
-  full-world A1 Mercator needs at 85°, so the poles of such an export are about as sharp
-  as the source allows.
+A coast at 1:110m is a simplified shore and will not lie on the picture's. That is the
+user's to judge in the preview; the coast is finer with the picture's detail, as now.
 
-**Where the cap binds**: where the required level is finer than the finest available,
-the picture uses the finest and is softer there. The export says so, in a line in the
-title box or, with no title box, at the foot of the legend. A zoomed export costs no more
-than the view it shows, since only the tiles under it are fetched.
+## How it is drawn
 
-**Export preview**: the export view shows the satellite as well, so that the user sees what
-they will get. It may load in steps, sharpening as tiles arrive; the export itself waits
-for the tiles it needs *(our call)*.
+**Not by inverting the projection for each pixel.** The app has no inverse formulas:
+`screenToLonLat` is a search over the forward ones. A second set of thirty projections in
+a shader would be a second account of every map, and wherever the two differed the picture
+would miss the coast.
 
-**PNG**: at any size, drawn from the same pass. A transparent background is kept as the
-current export does, with the satellite on it.
+**By a mesh, placed with the projection the coast is placed with.**
 
-**SVG**: a large picture must not be embedded at full size, or the file becomes very large.
-The SVG embeds a reduced-resolution copy, as a single image under the vector layers, and
-says so in its title box *(our call; the reduced size to be measured)*.
+- For each piece the map draws whole (the frame, or each lobe of an interrupted map), a
+  grid of longitude and latitude in the frame. Its corners are put on the picture by the
+  same forward projection as the scene's.
+- A cell is divided until a straight edge on the picture is within a quarter of a pixel of
+  the true one, so the picture lies on the coast to within that.
+- Each corner carries its place on the globe as a point in space, and the pixel's longitude
+  and latitude are worked out from that. So a tilted map, a pole or the antimeridian
+  inside a cell does no harm.
+- The triangles are drawn with WebGL, in blocks of at most 2,048 px, and put together on
+  an ordinary canvas, cut to the map's outline, which the renderer has already.
+- The warped picture is a kept step of making a picture, like the cut. It is made again
+  only when the map, the extent, the size or the ground changes: not for a title, a
+  colour, a name or a layer.
+
+**The source is tiles, from the start.** An equirectangular pyramid of JPEG tiles, 512 px
+square, each with a border of one pixel of its neighbours so that nothing shows where two
+meet. Level 0 is 1,024 px across the world and each level doubles it.
+
+| Level | Across | Ground to a pixel at the equator | Where |
+| --- | --- | --- | --- |
+| 0 to 3 | 1,024 to 8,192 | 39 km to 4.9 km | in the repository, about 170 files |
+| 4 | 16,384 | 2.4 km | the server |
+| 5 | 32,768 | 1.2 km | the server |
+| 6 | 65,536 | 610 m | the server |
+
+**The level is chosen cell by cell**, from how many pixels of the picture a degree takes
+there, which the mesh already knows. It is the coarsest level with at least one pixel of
+source to a pixel of picture, and the finest there is where none is fine enough. So the
+poles of a Mercator take a fine level and its equator a coarse one, a map that squeezes
+the poles asks for little there, and a zoomed export fetches only what it shows
+*(owner: finer than the export where the map stretches)*.
+
+What that comes to, for the whole world on Mercator, which is cut at 85°:
+
+| Export | Needs at the equator | Phase one (4.9 km) | With level 6 (610 m) |
+| --- | --- | --- | --- |
+| 4K, 3,840 px | 10.4 km | sharp to 62° | sharp throughout |
+| A3, 4,961 px | 8.1 km | sharp to 52° | sharp throughout |
+| A1, 9,933 px | 4.0 km | a little soft everywhere | sharp to 81° |
+
+**When the picture is softer than the export**, the export view says so beside the
+picture: over how much of the map, and by how much at the worst. Nothing is written on
+the picture about it.
+
+## The files
+
+**PNG**: the warped picture under the scene, at the export's size.
+
+**SVG**: the warped picture as one JPEG inside the file, at most 4,096 px across, cut by a
+clip path of the map's outline, with the vector layers over it at full sharpness. The
+export view says what size the picture in it is.
+
+**Preview**: the picture shown is the one the file has, as the export view requires. The
+word on the picture says when tiles are being fetched.
+
+## The server (phase two)
+
+- Files only: a folder of tiles behind a web server. No program runs there.
+- It must serve over HTTPS with a certificate browsers trust, as the site is on HTTPS; send
+  `Access-Control-Allow-Origin` for the site, without which a browser will neither draw
+  the tiles nor let the picture be saved; and let tiles be cached for a long time.
+- Its address is one setting of the build. Without it, levels 0 to 3 are all there are.
+- A tile that does not come is replaced by the level above it, and the export view says
+  the picture is softer for it. An export never fails for the server.
+- A script makes the pyramid from the source pictures. Levels 0 to 3 are committed; 4 to 6
+  are written to a folder to be copied to the server, and are not in the repository.
 
 ## Whose the data is
 
 | What | From | Terms |
 | --- | --- | --- |
-| Satellite picture | NASA Blue Marble, the finest public version | public domain |
+| Satellite picture | NASA Blue Marble: Next Generation, with topography and bathymetry | public domain |
 
-The picture is public domain, so no credit is required. The app's credit line for it
-is given anyway, as the other sources are *(our call)*.
+No credit is asked. It is named in the title box's line of sources all the same.
 
-## Fetching
+## Without WebGL
 
-Tiles are fetched only when the satellite option is on and the export needs them, like the
-finer coastlines. Each tile is a chunk of the build or a static file, never part of the
-first load. Each level is its own set of tiles.
+The Satellite choice cannot be made, and its tip says why. If the drawing is lost half way,
+the picture is made again once; if that fails, the ground is Drawn and the view says so.
 
 ## Non-goals
 
-- The satellite on the map as it is explored, during a morph, or in the drawing tools.
-- Night lights, land cover and shaded relief: other pictures, to come after this one.
-- Applying a theme's colours to the picture.
-- A zoom past the finest level, which would only enlarge the same pixels.
+- The satellite on the map as it is explored, or in a morph.
+- Night lights, land cover and shaded relief: other pictures, which can come by the same
+  tiles and mesh.
+- A theme's colours on the picture.
+- A level past the source's own, which would only enlarge its pixels.
+- A server that does anything but hand out files.
 
 ## Anti-goals
 
-- A picture that is stretched beyond the source's resolution without saying so.
-- A first load, or a map as it is explored, heavier for the satellite option.
-- An SVG that grows past a size the user would notice when opening it.
+- A picture that does not lie on the coast drawn over it, beyond the simplification of the
+  coast itself.
+- A site that fails, or an export that fails, because the server is away.
+- A first load, or a map as it is explored, heavier for any of this.
+- A file that differs from the picture shown.
+- A warp made again for a change that does not move the map.
 
-## Open questions
+## Tests
 
-1. The exact finest level and tile size of the chosen source, and whether a lower level
-   is enough for the SVG.
-2. The reduced size for the SVG, and how it is measured against file size.
-3. Whether the export preview loads the whole tile set first or sharpens as it goes.
-4. Whether to build the single-resolution WebGL pass first, to check the look at A1, before
-   adding the tile pyramid. Recommended: yes.
+- The mesh as pure functions: its corners agree with `projectPoint`; its edges are within
+  a quarter of a pixel; a cell is never across a seam; the level chosen for a cell, with
+  the table's cases above as fixtures.
+- The pixel's place from the corner's point in space, against `screenToLonLat`, on a tilted
+  map and at a pole.
+- What Satellite leaves undrawn, and that Drawn brings it back as it was.
+- End to end: Satellite on, a PNG and an SVG saved, on a plain map, an interrupted one and
+  the globe; a tile refused, and the export still made.
+
+## Settled on 2026-11-29
+
+1. **The month** *(owner: no preference; our call)*: August 2004, when the north has the
+   least snow, so that the land shows as land.
+2. **Level 6 is made** *(owner)*, whatever it comes to in size.
+3. **A1 is supported** *(owner)*, and a machine that cannot make it is not the app's to
+   provide for. It fails as an export too large for the browser already does, with the
+   same words, and nothing is made smaller for its sake.
+
+## What the review changed
+
+- A1 is 9,933 px across in the app, not 7,000, so it needs 4 km at the equator and 350 m
+  at 85°. The source's finest is 500 m, so A1 on Mercator is soft past about 81°.
+- Mercator stretches latitude only against an equirectangular source, so no picture
+  "80,000 px across" was ever needed; the level is chosen cell by cell.
+- The picture is drawn by a mesh and not by inverting the projection in a shader.
+- Satellite is a ground that takes the place of the fills, where before it lay under
+  fills that would have hidden it.
+- Choosing it no longer switches the coast and borders on, as those are the map's layers.
+- Notes on softness are in the export view, not printed in the title box.
+- The source is tiled from the start, as neither it nor an A1 picture fits one texture.
+- Where the tiles live is decided: the first levels with the site, the rest on a server.
