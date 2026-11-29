@@ -173,6 +173,48 @@ test('the file is the picture: the Earth within the map, and nothing outside it 
   expect(sandy(read.sahara), `Sahara ${read.sahara}`).toBe(true);
 });
 
+test('a graticule under the land stops at the shore of the Earth\'s picture, and one over the land does not', async ({ page }) => {
+  await onSatellite(page, 'robinson');
+  await side(page).getByRole('combobox', { name: 'Size' }).selectOption({ label: 'Custom' });
+  await side(page).getByRole('spinbutton', { name: 'Width in pixels' }).fill('1500');
+  await pictured(page);
+  // On the equator, which is a line of the graticule however fine it is: in the Congo, and in the middle of the Atlantic.
+  const PLACES: Place[] = [[22, 0], [-25, 0]];
+  /** By how much the file differs from the Earth's picture under it, at its most, in the few pixels across a line through each place. */
+  const lined = async (): Promise<number[]> => {
+    const url = await saved(page);
+    return page.evaluate(
+      async ([url, places]) => {
+        const view = (window as any).__export;
+        const image = new Image();
+        image.src = url as string;
+        await image.decode();
+        const canvas = document.createElement('canvas');
+        [canvas.width, canvas.height] = [image.naturalWidth, image.naturalHeight];
+        const ctx = canvas.getContext('2d')!;
+        ctx.drawImage(image, 0, 0);
+        const earth = (view.picture.exported.ground.canvas as HTMLCanvasElement).getContext('2d')!;
+        return (places as readonly Place[]).map((place) => {
+          const [x, y] = view.project(place).map(Math.round);
+          const [file, under] = [ctx.getImageData(x, y - 3, 1, 7).data, earth.getImageData(x, y - 3, 1, 7).data];
+          return Math.max(...[...file].map((v, i) => Math.abs(v - under[i]!)));
+        });
+      },
+      [url, PLACES] as const,
+    );
+  };
+  const over = await lined();
+  expect(over[0], `over the land, in the Congo: ${over}`).toBeGreaterThan(15);
+  expect(over[1], `over the land, in the Atlantic: ${over}`).toBeGreaterThan(15);
+
+  await side(page).getByRole('checkbox', { name: 'Under the land', exact: true }).check();
+  await pictured(page);
+  expect(await sceneLayers(page)).toEqual(expect.arrayContaining(['shore', 'graticuleUnder']));
+  const under = await lined();
+  expect(under[0], `under the land, in the Congo: ${under}`).toBeLessThanOrEqual(2);
+  expect(under[1], `under the land, in the Atlantic: ${under}`).toBeGreaterThan(15);
+});
+
 test('the drawing has the picture in it, cut to the map, and no larger than a drawing can carry', async ({ page }) => {
   await onSatellite(page, 'robinson');
   await side(page).getByRole('radio', { name: 'Transparent', exact: true }).check();

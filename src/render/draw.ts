@@ -118,6 +118,34 @@ function clipWithin(ctx: CanvasRenderingContext2D, pieces: ScenePiece[], behind:
   return any;
 }
 
+// Half the side, in pixels, of a square that stands for everything: far larger than any picture.
+const EVERYWHERE = 1e6;
+
+/**
+ * Clips to everything but the closed pieces of a layer, and says whether there were any: if so the context was saved first, and is
+ * to be restored. The pieces are taken out of a square that holds the whole picture by the even-odd rule, so that a hole in one, as
+ * an inland sea is in the land, is left in. It is for a map at rest, whose pieces lie side by side and never over one another.
+ */
+function clipOutside(ctx: CanvasRenderingContext2D, pieces: ScenePiece[], behind: boolean, t: number): boolean {
+  let any = false;
+  for (const piece of pieces) {
+    if (piece.behind !== behind || !piece.closed || !shows(piece)) continue;
+    if (!any) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(-EVERYWHERE, -EVERYWHERE);
+      ctx.lineTo(EVERYWHERE, -EVERYWHERE);
+      ctx.lineTo(EVERYWHERE, EVERYWHERE);
+      ctx.lineTo(-EVERYWHERE, EVERYWHERE);
+      ctx.closePath();
+    }
+    any = true;
+    trace(ctx, piece, t);
+  }
+  if (any) ctx.clip('evenodd');
+  return any;
+}
+
 /**
  * Fills cells that may be folded over, as one path. A cell
  * that comes out wound the other way on screen is traced backwards, so every cell winds the same
@@ -270,20 +298,21 @@ function drawGroup(ctx: CanvasRenderingContext2D, scene: Scene, behind: boolean,
   // What a map cannot show folds over in a morph, so where its ocean comes as cells it is filled from those.
   const cells = scene.layers.capOcean;
   if (cells && !frame.ground) fillCells(ctx, cells, behind, t, style.ocean);
-  // The layer that what is being painted is kept within, by a clip that is on until something is painted that is not.
-  let inside: string | null = null;
+  // The layer that what is being painted is kept within, or outside, by a clip that is on until something is painted that is not.
+  let kept: string | null = null;
   const leave = () => {
-    if (inside !== null) ctx.restore();
-    inside = null;
+    if (kept !== null) ctx.restore();
+    kept = null;
   };
-  for (const { layer, from, fill, seam, rest, within, stroke, width, dash, taper } of DRAW_ORDER) {
+  for (const { layer, from, fill, seam, rest, within, outside, stroke, width, dash, taper } of DRAW_ORDER) {
     const pieces = from ? from.flatMap((name) => scene.layers[name] ?? []) : scene.layers[layer];
     if (!pieces || pieces.length === 0) continue;
-    if ((within ?? null) !== inside) {
+    const keep = within ? `in ${within}` : outside && scene.layers[outside] ? `out ${outside}` : null;
+    if (keep !== kept) {
       leave();
-      // With none of what it is kept within, there is none of it.
+      // With none of what it is kept within, there is none of it; with none of what it is kept outside, there is all of it.
       if (within && !clipWithin(ctx, scene.layers[within] ?? [], behind, t)) continue;
-      inside = within ?? null;
+      if (within || (keep && clipOutside(ctx, scene.layers[outside!]!, behind, t))) kept = keep;
     }
     // On a picture of the Earth the sea is in the picture, and is not filled over it.
     if (fill && !(layer === 'ocean' && frame.ground)) {

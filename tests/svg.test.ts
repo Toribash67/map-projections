@@ -4,7 +4,7 @@ import { n, sceneToSvg } from '../src/export/svg';
 import { LAND } from '../src/data/land';
 import { buildOverlay, overlayToSvg } from '../src/overlay/overlay';
 import { stopOf } from './stopOf';
-import { DEFAULT_LAYERS, DRAW_ORDER, sceneLayers } from '../src/layers/layers';
+import { DEFAULT_LAYERS, DRAW_ORDER, grounded, sceneLayers } from '../src/layers/layers';
 import { buildScene } from '../src/morph/scene';
 import { mapStyle, overPicture } from '../src/render/style';
 import { member, ringsOf, VIEW } from './sceneSupport';
@@ -164,6 +164,39 @@ describe('a map on a picture of the Earth, as SVG', () => {
     }
     expect(open).toEqual([]);
     expect(sceneToSvg(scene, STYLE, VIEW, { background: STYLE.background, lineScale: 1, ground: undefined })).toBe(svg);
+  });
+});
+
+describe('a graticule under the land of a picture of the Earth, as SVG', () => {
+  const HREF = 'data:image/jpeg;base64,AAAA';
+  const m = member('mollweide');
+  const NONE: GeoJSON.GeometryCollection = { type: 'GeometryCollection', geometries: [] };
+  const layers = sceneLayers(grounded({ ...DEFAULT_LAYERS, ground: 'satellite', graticuleUnder: true }), [m.compiled], NONE);
+  const drawing = sceneToSvg(buildScene(layers, [m], null, false), overPicture(STYLE), VIEW, { background: null, lineScale: 1, ground: HREF });
+
+  test('its lines are cut off at the shore: clipped to everything but the land', () => {
+    const clip = drawing.match(/<clipPath id="outside-shore"><path clip-rule="evenodd" d="([^"]+)"\/><\/clipPath>/);
+    expect(clip).not.toBeNull();
+    // The whole drawing, and then the land's own shapes as the land would be written.
+    expect(clip![1]!.startsWith(`M0 0H${VIEW.width}V${VIEW.height}H0Z`)).toBe(true);
+    const plain = sceneToSvg(sceneOf('mollweide', DEFAULT_LAYERS.on), STYLE, VIEW, { background: null, lineScale: 1 });
+    const land = plain.match(/<g id="land"[^>]*>\n<path[^>]* d="([^"]+)"/)![1]!;
+    expect(clip![1]!.slice(`M0 0H${VIEW.width}V${VIEW.height}H0Z`.length)).toBe(land);
+    expect(drawing).toContain('<g id="graticuleUnder" clip-path="url(#outside-shore)">');
+    expect(drawing.indexOf('<clipPath id="outside-shore">')).toBeLessThan(drawing.indexOf('<g id="graticuleUnder"'));
+  });
+
+  test('the shore is not drawn, and nothing else is cut by it', () => {
+    expect(drawing).not.toContain('id="shore"');
+    expect(drawing).not.toContain('id="land"');
+    expect(drawing.match(/url\(#outside-shore\)/g)).toHaveLength(1);
+    expect(drawing).toMatch(/<g id="coast">/);
+  });
+
+  test('a graticule under land that is drawn is as it was: the land covers it', () => {
+    const under = sceneToSvg(buildScene(sceneLayers({ ...DEFAULT_LAYERS, graticuleUnder: true }, [m.compiled], NONE), [m], null, false), STYLE, VIEW, { background: null, lineScale: 1 });
+    expect(under).toContain('<g id="graticuleUnder">');
+    expect(under).not.toContain('outside-shore');
   });
 });
 

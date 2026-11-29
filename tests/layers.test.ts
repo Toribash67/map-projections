@@ -345,6 +345,20 @@ describe('the ground of a picture', () => {
     expect(Object.keys(layers).filter((name) => /^(land|political|depth|lakes|ice)/.test(name))).toEqual([]);
   });
 
+  test('a graticule under the land has the land with it, as a shore to stop at, and is painted outside it', () => {
+    const land = sceneLayers(DEFAULT_LAYERS, [compiled('robinson')], NONE).land;
+    const under = sceneLayers(grounded(satellite({}, { graticuleUnder: true })), [compiled('robinson')], NONE);
+    expect(under.shore).toBe(land);
+    expect(under.land).toBeUndefined();
+    // Over the land it needs none, and neither does a graticule that is off, nor a ground that is drawn: its land covers the lines.
+    expect(sceneLayers(grounded(satellite()), [compiled('robinson')], NONE).shore).toBeUndefined();
+    expect(sceneLayers(grounded(satellite({ graticule: false }, { graticuleUnder: true })), [compiled('robinson')], NONE).shore).toBeUndefined();
+    expect(sceneLayers(with_({}, { graticuleUnder: true }), [compiled('robinson')], NONE).shore).toBeUndefined();
+    // The shore is not painted itself: it is only what the lines are kept outside.
+    expect(DRAW_ORDER.find((entry) => entry.layer === 'graticuleUnder')!.outside).toBe('shore');
+    expect(DRAW_ORDER.some((entry) => entry.layer === 'shore' || entry.from?.includes('shore'))).toBe(false);
+  });
+
   test('a picture of a map is grounded, and what was chosen for it is not changed', () => {
     const print = { ...DEFAULT_PRINT, ground: 'satellite' as const, cover: 'height' as const, on: { ...DEFAULT_PRINT.on, depth: true } };
     const snap = pictureOf({ layers: DEFAULT_MAP_LAYERS } as never, print);

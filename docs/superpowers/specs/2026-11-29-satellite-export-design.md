@@ -53,6 +53,9 @@ With Satellite:
   stays in it, as the accent is chosen to stand out from anything. The degrees, the
   legend, the frame and the title box are on the page and not on the picture, and are as
   they were.
+- A graticule that is set to lie under the land is over the sea only, as it is on land that
+  is drawn *(owner)*. No land is painted to cover it, so its lines are cut off at the
+  map's own coast, at the detail chosen, whether the coast is drawn or not.
 - Outside the map's outline is the background, as now: the page's colour or nothing.
 
 A coast at 1:110m is a simplified shore and will not lie on the picture's. That is the

@@ -220,6 +220,9 @@ export function sceneLayers(state: MapLayers | LayerState, maps: CompiledProject
   if (on.lakes && data.lakes) layers.lakes = data.lakes;
   // The same lines under another name, which is painted before the land.
   if (on.graticule) layers[state.graticuleUnder ? 'graticuleUnder' : 'graticule'] = graticule(state.graticuleStep);
+  // A picture of the Earth has no land painted on it to cover them. So the land comes with them as a shore, which is not painted:
+  // the lines are kept outside it, and are over the sea only, as they are on land that is drawn.
+  if (on.graticule && state.graticuleUnder && 'ground' in state && state.ground === 'satellite') layers.shore = data.land;
   if (on.zones && data.zones) [layers.zonesOdd, layers.zonesPart, layers.zoneLines] = [data.zones.odd, data.zones.part, data.zones.lines];
   if (on.reference) layers.reference = REFERENCE;
   if (on.dateLine && data.dateline) layers.dateLine = data.dateline;
@@ -262,6 +265,11 @@ export interface Painted {
    * its own edge need not keep to the coast, as it is the coast that cuts it.
    */
   within?: string;
+  /**
+   * Lines that are drawn only outside the closed pieces of another layer, where the scene has that layer: it is not painted itself.
+   * So the graticule under the land stops at the shore of a picture of the Earth, which has no land painted over it.
+   */
+  outside?: string;
   /** Painted only for a map that is still: not in a morph, and not while the map is dragged. It costs a frame its time, and nothing that moves is looked at so closely. */
   rest?: boolean;
   stroke?: ColourOf;
@@ -287,7 +295,7 @@ export const DRAW_ORDER: Painted[] = [
   { layer: 'ocean', fill: (s) => s.ocean, seam: true },
   // Each depth lies within the one before it, so painted in turn they are steps.
   ...[0, 1, 2, 3].map(depth),
-  { layer: 'graticuleUnder', stroke: (s) => s.graticule, width: (s) => s.graticuleWidth },
+  { layer: 'graticuleUnder', stroke: (s) => s.graticule, width: (s) => s.graticuleWidth, outside: 'shore' },
   { layer: 'land', fill: (s) => s.land, seam: true },
   // Two countries of different colours meet edge to edge, and where each half covers a pixel a little of what is under them shows
   // through. So all the countries are first filled as one shape in the land's colour: what shows through is land, not sea.

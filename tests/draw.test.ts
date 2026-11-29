@@ -7,7 +7,8 @@ import { INDICATRIX_RADIUS } from '../src/tissot/indicatrix';
 // The tests run in light mode, as the browser is told to, unless one says otherwise.
 const LIGHT_STYLE = mapStyle('light');
 
-type Op = { op: string; args: number[]; style?: string; alpha: number; width?: number; transform: number[]; path: number[][] };
+/** `clips` is how many clips an operation is under, and `rule` the rule a clip was made by, where it was given one. */
+type Op = { op: string; args: number[]; style?: string; alpha: number; width?: number; transform: number[]; path: number[][]; clips?: number; rule?: string };
 
 /** A context that writes down what is painted, with what, and through which transform each path point went. */
 function recordingContext(base = [2, 0, 0, 2, 0, 0]) {
@@ -15,6 +16,9 @@ function recordingContext(base = [2, 0, 0, 2, 0, 0]) {
   let path: number[][] = [];
   let transform = [...base];
   const saved: number[][] = [];
+  // How many clips are on, and how many there were at each save.
+  let clips = 0;
+  const savedClips: number[] = [];
   const ctx = {
     canvas: { width: 2000, height: 1200 },
     fillStyle: '',
@@ -25,9 +29,18 @@ function recordingContext(base = [2, 0, 0, 2, 0, 0]) {
     lineCap: 'butt',
     getTransform: () => ({ a: transform[0], b: transform[1], c: transform[2], d: transform[3], e: transform[4], f: transform[5] }),
     setTransform: (...m: any[]) => void (transform = typeof m[0] === 'object' ? [m[0].a, m[0].b, m[0].c, m[0].d, m[0].e, m[0].f] : m),
-    save: () => void saved.push([...transform]),
-    restore: () => void (transform = saved.pop()!),
-    clip: () => void ops.push({ op: 'clip', args: [], alpha: ctx.globalAlpha, transform: [...transform], path: [...path] }),
+    save: () => {
+      saved.push([...transform]);
+      savedClips.push(clips);
+    },
+    restore: () => {
+      transform = saved.pop()!;
+      clips = savedClips.pop()!;
+    },
+    clip: (...args: unknown[]) => {
+      ops.push({ op: 'clip', args: [], alpha: ctx.globalAlpha, transform: [...transform], path: [...path], rule: args.find((a): a is string => typeof a === 'string') });
+      clips++;
+    },
     beginPath: () => void (path = []),
     closePath: () => {},
     moveTo: (x: number, y: number) => void path.push([x, y]),
@@ -40,7 +53,7 @@ function recordingContext(base = [2, 0, 0, 2, 0, 0]) {
     },
     fillRect: (...args: number[]) => void ops.push({ op: 'fillRect', args, style: ctx.fillStyle, alpha: ctx.globalAlpha, transform: [...transform], path: [] }),
     fill: () => void ops.push({ op: 'fill', args: [], style: ctx.fillStyle, alpha: ctx.globalAlpha, transform: [...transform], path: [...path] }),
-    stroke: () => void ops.push({ op: 'stroke', args: [], style: ctx.strokeStyle, alpha: ctx.globalAlpha, width: ctx.lineWidth, transform: [...transform], path: [...path] }),
+    stroke: () => void ops.push({ op: 'stroke', args: [], style: ctx.strokeStyle, alpha: ctx.globalAlpha, width: ctx.lineWidth, transform: [...transform], path: [...path], clips }),
   };
   return { ctx: ctx as unknown as CanvasRenderingContext2D, ops, transform: () => transform };
 }
@@ -421,4 +434,37 @@ test('draw: without a ground, nothing is drawn that was not before', () => {
   drawScene(plain.ctx, scene, 0, LIGHT_STYLE);
   expect(plain.ops.filter((o) => o.style === LIGHT_STYLE.ocean)).toHaveLength(1);
   expect(plain.ops.some((o) => o.op === 'clip')).toBe(false);
+});
+
+test('draw: a graticule under the land of a picture of the Earth is cut off at the shore, and nothing else is', () => {
+  const { ctx, ops } = recordingContext();
+  (ctx as any).drawImage = () => {};
+  const line = (y: number) => piece([0, y, 30, y], [0, y, 30, y], { closed: false });
+  const scene: Scene = { layers: { ...emptyLayers(), ocean: [piece(square(0), square(0))], shore: [piece(square(2), square(2))], graticuleUnder: [line(5)], coast: [line(7)] }, indicatrices: [] };
+  const style = { ...LIGHT_STYLE, graticule: '#010203', coast: '#040506' };
+  drawScene(ctx, scene, 0, style, { ground: { image: {} as CanvasImageSource, width: 1000, height: 600 } });
+
+  // The shore is not painted: it is clipped away from, by the rule that takes what is inside it out of everything.
+  expect(ops.some((o) => o.op === 'fill')).toBe(false);
+  const cut = ops.filter((o) => o.op === 'clip' && o.rule === 'evenodd');
+  expect(cut).toHaveLength(1);
+  // Everything, and the shore within it.
+  expect(cut[0]!.path.slice(-4)).toEqual([[2, 0], [12, 0], [12, 10], [2, 10]]);
+  const [xs, ys] = [cut[0]!.path.slice(0, -4).map(([x]) => x!), cut[0]!.path.slice(0, -4).map(([, y]) => y!)];
+  expect([Math.min(...xs), Math.min(...ys)].every((v) => v < -10000)).toBe(true);
+  expect([Math.max(...xs), Math.max(...ys)].every((v) => v > 10000)).toBe(true);
+
+  const [graticule, coast] = [ops.find((o) => o.style === style.graticule)!, ops.find((o) => o.style === style.coast)!];
+  expect(ops.indexOf(cut[0]!)).toBeLessThan(ops.indexOf(graticule));
+  // The picture's own clip is let go before; the shore's is on for the graticule and off again for the coast.
+  expect(graticule.clips).toBe(1);
+  expect(coast.clips).toBe(0);
+});
+
+test('draw: with no shore in the scene a graticule under the land is drawn whole, as it was', () => {
+  const { ctx, ops } = recordingContext();
+  const scene: Scene = { layers: { ...emptyLayers(), ocean: [piece(square(0), square(0))], land: [piece(square(2), square(2))], graticuleUnder: [piece([0, 5, 30, 5], [0, 5, 30, 5], { closed: false })] }, indicatrices: [] };
+  drawScene(ctx, scene, 0, LIGHT_STYLE);
+  expect(ops.some((o) => o.op === 'clip')).toBe(false);
+  expect(ops.find((o) => o.style === LIGHT_STYLE.graticule)!.clips).toBe(0);
 });

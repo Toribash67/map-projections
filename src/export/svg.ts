@@ -128,7 +128,7 @@ export function sceneToSvg(scene: Scene, style: Style, size: Viewport, opts: { b
     out.push(`<clipPath id="outline"><path d="${piecesOf('ocean').filter((p) => p.closed).map((p) => pathOf(p, signedArea(p) < 0)).join('')}"/></clipPath>`);
   };
 
-  for (const { layer, from, fill, within, stroke, width: lineWidth, dash, taper } of DRAW_ORDER) {
+  for (const { layer, from, fill, within, outside, stroke, width: lineWidth, dash, taper } of DRAW_ORDER) {
     if (layer === 'ocean' && opts.ground) {
       // The sea is in the picture of the Earth, which is here in its place.
       outline();
@@ -154,6 +154,13 @@ export function sceneToSvg(scene: Scene, style: Style, size: Viewport, opts: { b
       if (!clips.has(within)) out.push(`<clipPath id="within-${within}"><use href="#${within}-shape"/></clipPath>`);
       clips.add(within);
       clip = ` clip-path="url(#within-${within})"`;
+    }
+    // What is drawn outside another layer is clipped to the whole drawing less that layer's shapes, which are not drawn themselves:
+    // by the even-odd rule, so that a hole in one is left in. With none of that layer, it is drawn whole.
+    const shore = outside ? piecesOf(outside).filter((p) => p.closed) : [];
+    if (shore.length > 0) {
+      out.push(`<clipPath id="outside-${outside}"><path clip-rule="evenodd" d="M0 0H${n(width)}V${n(height)}H0Z${shore.map((p) => pathOf(p)).join('')}"/></clipPath>`);
+      clip = ` clip-path="url(#outside-${outside})"`;
     }
     // A fill is exactly its outline: no line is drawn round it.
     out.push(borrowed.has(layer) && colour ? `<g id="${layer}" ${paint('fill', colour)}>` : `<g id="${layer}"${clip}>`);
