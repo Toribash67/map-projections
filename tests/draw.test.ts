@@ -393,3 +393,31 @@ test('draw: with no background the canvas is cleared and nothing is painted behi
   expect(run('#123456')).toEqual({ cleared: [], filled: ['#123456'] });
   expect(run(null)).toEqual({ cleared: [[0, 0, 2000, 1200]], filled: [] });
 });
+
+test('draw: with a ground, the sea is not filled and the ground is drawn within the outline', () => {
+  const { ctx, ops } = recordingContext();
+  const drawn: unknown[][] = [];
+  (ctx as any).drawImage = (...args: unknown[]) => {
+    drawn.push(args);
+    ops.push({ op: 'drawImage', args: [], alpha: 1, transform: [], path: [] });
+  };
+  const scene: Scene = { layers: { ...emptyLayers(), ocean: [piece(square(0), square(0))], land: [piece(square(2), square(2))], coast: [piece(square(2), square(2), { closed: false })] }, indicatrices: [] };
+  const ground = { width: 10, height: 10 } as unknown as CanvasImageSource;
+  drawScene(ctx, scene, 0, LIGHT_STYLE, { ground });
+  expect(ops.filter((o) => o.style === LIGHT_STYLE.ocean)).toEqual([]);
+  // The ground once, where the picture begins, after a clip to the sea's outline and before anything is painted on it.
+  expect(drawn).toEqual([[ground, 0, 0]]);
+  const order = ops.map((o) => o.op).filter((op) => op !== 'fillRect');
+  expect(order.slice(0, 2)).toEqual(['clip', 'drawImage']);
+  expect(ops.find((o) => o.op === 'clip')!.path).toEqual([[0, 0], [10, 0], [10, 10], [0, 10]]);
+  expect(ops.some((o) => o.style === LIGHT_STYLE.land)).toBe(true);
+  expect(ops.some((o) => o.style === LIGHT_STYLE.coast)).toBe(true);
+});
+
+test('draw: without a ground, nothing is drawn that was not before', () => {
+  const scene: Scene = { layers: { ...emptyLayers(), ocean: [piece(square(0), square(0))], land: [piece(square(2), square(2))] }, indicatrices: [] };
+  const plain = recordingContext();
+  drawScene(plain.ctx, scene, 0, LIGHT_STYLE);
+  expect(plain.ops.filter((o) => o.style === LIGHT_STYLE.ocean)).toHaveLength(1);
+  expect(plain.ops.some((o) => o.op === 'clip')).toBe(false);
+});

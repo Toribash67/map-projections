@@ -1,7 +1,7 @@
 import type { App } from '../app';
 import type { Detail } from '../data/detail';
 import { screenWidth, SIZE_PRESETS, type ExportOptions, type Snapshot } from '../export/render';
-import { CORNERS, COVER_NAMES, COVERS, DETAIL_NAMES, LINE_WEIGHT, SMALLEST_NAME, TITLE_LENGTH, WORLD_NAMES, type Corner, type Cover, type PrintLayerId, type PrintLayers } from '../layers/layers';
+import { CORNERS, COVER_NAMES, COVERS, DETAIL_NAMES, GROUND_NAMES, GROUNDS, LINE_WEIGHT, SMALLEST_NAME, TITLE_LENGTH, WORLD_NAMES, type Corner, type Cover, type Ground, type PrintLayerId, type PrintLayers } from '../layers/layers';
 import { el } from './dom';
 import { icon } from './icons';
 import { createColourControls, createMapLayerControls, tickRow, type Controls } from './layerControls';
@@ -33,6 +33,7 @@ const TIPS: Record<PrintLayerId, string> = {
 };
 const LETTERING: [PrintLayerId, string][] = [['countryNames', 'Country names'], ['seaNames', 'Sea names'], ['regionNames', 'Ranges and deserts'], ['capitals', 'Capitals'], ['cities', 'Cities'], ['peaks', 'Peaks'], ['degrees', 'Degrees']];
 const PLATE: [PrintLayerId, string][] = [['frame', 'Frame'], ['titleBox', 'Title box']];
+const GROUND_TIPS: Record<Ground, string> = { drawn: 'The map as it is drawn', satellite: "A picture of the Earth from space, from NASA's Blue Marble, in place of the sea and the land as they are drawn" };
 const COVER_TIP = 'What the land is coloured by: as the map has it, by its height in six steps, by its biome, or by its climate after Köppen. A legend says which colour is which';
 const CORNER_NAMES: Record<Corner, string> = { tl: 'Top left', tm: 'Top middle', tr: 'Top right', ml: 'Middle left', mm: 'Centre', mr: 'Middle right', bl: 'Bottom left', bm: 'Bottom middle', br: 'Bottom right' };
 const SMALLEST = 'The smallest lettering a name may have, in pixels of the map as the window fits it. The smaller, the more countries are named: lettering too small to read at that size can be read in a large print';
@@ -146,8 +147,10 @@ export function createExportSide(app: App, host: ExportHost): ExportSide {
   // The map's own layers, as the Layers panel has them.
   const layers = createMapLayerControls(app);
 
-  // Land and sea: what the land is coloured by, and the finer layers.
+  // Land and sea: what the picture lies on, what the land is coloured by, and the finer layers.
   const detailList = el('div', 'layer-list');
+  const ground = choice<Ground>('Ground', GROUNDS.map((id): [Ground, string, string] => [id, GROUND_NAMES[id], GROUND_TIPS[id]]), host.print.ground, () => host.setPrint({ ground: ground.value }));
+  detailList.append(ground.el);
   const coverRow = el('label', 'option-row', 'Land colours');
   const cover = el('select', 'theme');
   cover.setAttribute('aria-label', 'Land colours');
@@ -359,6 +362,7 @@ export function createExportSide(app: App, host: ExportHost): ExportSide {
     weightValue.textContent = `× ${print.lineWeight}`;
     weight.setAttribute('aria-valuetext', `${print.lineWeight} times`);
     cover.value = print.cover;
+    ground.value = print.ground;
     const named = print.on.countryNames || print.on.seaNames || print.on.regionNames || print.on.capitals || print.on.cities || print.on.peaks;
     smallest.disabled = !named;
     smallest.value = String(print.smallestName);

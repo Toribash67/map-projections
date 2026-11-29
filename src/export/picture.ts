@@ -7,7 +7,7 @@ import type { Label, Mark } from '../labels/place';
 import { loadPictureData } from '../layers/mapData';
 import { buildLetters, buildOverlayMarks, buildPlateOnly, lettersWanted, overlayOf, overlayWanted, type Overlay, type OverlayInput, type OverlayMeasure, type OverlayWorld } from '../overlay/overlay';
 import { paddingFor, type Plate } from '../plate/plate';
-import { blobOf, exportScene, placeExport, type Exported, type ExportOptions, type Placed, type Snapshot } from './render';
+import { blobOf, exportGround, exportScene, placeExport, type Exported, type ExportOptions, type GroundPicture, type Placed, type Snapshot } from './render';
 
 /**
  * A picture for export, worked out: the map it is of and the choices it was made with, its scene, and what is over that. `keyOf`
@@ -28,6 +28,9 @@ export const pictureBlob = ({ snap, opts, exported, overlay }: Picture): Promise
 export class PictureMaker {
   private placed: { key: string; placed: Placed } | null = null;
   private scene: { key: string; drawings: GeoJSON.GeometryCollection; exported: Exported } | null = null;
+  // The Earth's picture as this map has it at this size, which nothing but another map or size makes again; and the scene with it.
+  private ground: { key: string; ground: GroundPicture } | null = null;
+  private whole: Exported | null = null;
   private letters: { key: string; labels: Label[]; marks: Mark[] } | null = null;
   private plate: Plate | null = null;
   private measure: OverlayMeasure | null = null;
@@ -48,7 +51,7 @@ export class PictureMaker {
 
   /** Whether the scene of this picture is here already, so that making it takes no time to speak of. */
   has(snap: Snapshot, opts: ExportOptions): boolean {
-    return this.scene?.key === this.sceneKey(snap, opts) && this.scene.drawings === snap.drawings;
+    return this.scene?.key === this.sceneKey(snap, opts) && this.scene.drawings === snap.drawings && (snap.layers.ground !== 'satellite' || this.ground?.key === this.placeKey(snap, opts));
   }
 
   /** The picture of a map, with the choices made for it and what has been done to its lettering by hand. */
@@ -56,8 +59,14 @@ export class PictureMaker {
     const placeKey = this.placeKey(snap, opts);
     if (this.placed?.key !== placeKey) this.placed = { key: placeKey, placed: placeExport(snap, opts) };
     const { placed } = this.placed;
-    if (!this.has(snap, opts)) this.scene = { key: this.sceneKey(snap, opts), drawings: snap.drawings, exported: await exportScene(snap, opts, placed) };
-    const { exported } = this.scene!;
+    if (this.scene?.key !== this.sceneKey(snap, opts) || this.scene.drawings !== snap.drawings) this.scene = { key: this.sceneKey(snap, opts), drawings: snap.drawings, exported: await exportScene(snap, opts, placed) };
+    // A picture that is drawn holds on to no picture of the Earth: one for print is a quarter of a gigabyte.
+    if (snap.layers.ground !== 'satellite') this.ground = null;
+    else if (this.ground?.key !== placeKey) this.ground = { key: placeKey, ground: await exportGround(placed) };
+    const ground = this.ground?.ground ?? null;
+    // The same scene on the same ground is the same thing, so that whoever paints it knows it has been painted.
+    if (this.whole?.scene !== this.scene.exported.scene || this.whole.ground !== ground) this.whole = { ...this.scene.exported, ground };
+    const exported = this.whole;
 
     this.plate = null;
     let fitted: { labels: Label[]; marks: Mark[] } = { labels: [], marks: [] };

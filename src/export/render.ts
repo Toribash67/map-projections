@@ -65,8 +65,13 @@ const scaled = (s: ScreenTransform, by: number): ScreenTransform => ({ ...s, k: 
 
 /** Where an export puts the map: its size, by how much it is larger than the screen, the map as it is placed in it, and how far it is zoomed in. */
 export type Placed = { size: Viewport; lineScale: number; member: Member; zoom: number };
-/** An export worked out: its scene, and where the map is placed in it. */
-export type Exported = Placed & { scene: Scene };
+/**
+ * A picture of the Earth from space, warped as a map is, on a canvas as large as the picture: how much finer than its source the
+ * picture is (see `softness`), and how many of the tiles it was drawn from did not come, and were had from a coarser level.
+ */
+export type GroundPicture = { canvas: HTMLCanvasElement; soft: { factor: number; share: number }; missed: number };
+/** An export worked out: its scene, where the map is placed in it, and the picture of the Earth it lies on, if it lies on one. */
+export type Exported = Placed & { scene: Scene; ground: GroundPicture | null };
 
 /**
  * The size and line scale of an export, and the map in it. Extent 'map' is the whole map, fitted, with the margin it has on screen;
@@ -106,7 +111,19 @@ export async function exportScene(snap: Snapshot, opts: ExportOptions, placed: P
   const layers = sceneLayers(snap.layers, [member.compiled], snap.drawings, withPictureData(data, opts.detail));
   // The indicatrices are those of the screen: as many, and as large beside the map.
   const scene = buildScene(layers, [member], null, snap.layers.on.tissot && { step: indicatrixStep(zoom), viewport: size, scale: lineScale });
-  return { ...placed, scene };
+  return { ...placed, scene, ground: null };
+}
+
+/**
+ * The Earth from space as the map of an export has it. What draws it is fetched when this is first asked for, with the tiles it is
+ * drawn from: a picture that is drawn has none of it. Rejects with `NoWebGL`, `NoTiles` or `ExportTooLarge`.
+ */
+export async function exportGround(placed: Placed): Promise<GroundPicture> {
+  const [{ buildMesh, softness }, { warp }, { TileSource, loadBitmap }, { BUNDLED }] = await Promise.all([import('../satellite/mesh'), import('../satellite/warp'), import('../satellite/tiles'), import('../satellite/pyramid')]);
+  const mesh = buildMesh(placed.member);
+  const tiles = new TileSource(loadBitmap, import.meta.env.BASE_URL);
+  const canvas = await warp(mesh, placed.size, tiles, BUNDLED);
+  return { canvas, soft: softness(mesh, BUNDLED), missed: tiles.missed };
 }
 
 /**
@@ -138,8 +155,8 @@ export const lineScaleOf = (snap: Snapshot, opts: ExportOptions, { lineScale }: 
 /** The colour behind the map, or null for none. */
 const backgroundOf = (snap: Snapshot, opts: ExportOptions): string | null => (opts.background === 'transparent' ? null : snap.style.background);
 
-/** The picture as PNG. A canvas past what the browser allows is made without complaint and then cannot be drawn on, so it is tried first. */
-function toPng(scene: Scene, size: Viewport, lineScale: number, style: Style, background: string | null, overlay: Overlay | null): Promise<Blob> {
+/** A canvas of a size, clear. One past what the browser allows is made without complaint and then cannot be drawn on, so it is tried: `ExportTooLarge` if it cannot. */
+export function probeCanvas(size: Viewport): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
   canvas.width = size.width;
   canvas.height = size.height;
@@ -153,7 +170,14 @@ function toPng(scene: Scene, size: Viewport, lineScale: number, style: Style, ba
   } catch {
     throw new ExportTooLarge();
   }
-  drawScene(ctx, scene, 0, style, { lineScale, background });
+  return canvas;
+}
+
+/** The picture as PNG. */
+function toPng(scene: Scene, size: Viewport, lineScale: number, style: Style, background: string | null, overlay: Overlay | null, ground: GroundPicture | null): Promise<Blob> {
+  const canvas = probeCanvas(size);
+  const ctx = canvas.getContext('2d')!;
+  drawScene(ctx, scene, 0, style, { lineScale, background, ground: ground?.canvas });
   if (overlay) drawOverlay(ctx, overlay, style);
   return new Promise((resolve, reject) => canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new ExportTooLarge())), 'image/png'));
 }
@@ -167,12 +191,13 @@ export async function blobOf(snap: Snapshot, opts: ExportOptions, exported: Expo
     const over = overlay ? overlayToSvg(overlay, snap.style, await fontFaceCss()) : [];
     return new Blob([sceneToSvg(scene, snap.style, size, { background, lineScale }, over)], { type: 'image/svg+xml' });
   }
-  return toPng(scene, size, lineScale, snap.style, background, overlay);
+  return toPng(scene, size, lineScale, snap.style, background, overlay, exported.ground);
 }
 
 /** The map as a file, worked out from nothing. Rejects with `ExportTooLarge` when the picture cannot be made at this size. */
 export async function exportBlob(snap: Snapshot, opts: ExportOptions): Promise<Blob> {
-  const exported = await exportScene(snap, opts);
+  const scene = await exportScene(snap, opts);
+  const exported: Exported = snap.layers.ground === 'satellite' ? { ...scene, ground: await exportGround(scene) } : scene;
   let overlay: Overlay | null = null;
   if (overlayWanted(snap.layers)) {
     // The typeface first, as the names are fitted by the widths of its letters; and the seas, if they are named. Either may fail

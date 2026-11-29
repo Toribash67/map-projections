@@ -6,6 +6,8 @@ import type { Label } from '../labels/place';
 import type { PrintLayers } from '../layers/layers';
 import { drawOverlay } from '../overlay/overlay';
 import { drawScene } from '../render/draw';
+import type { LonLat } from '../projections/types';
+import { isShown, projectPoint } from '../screen/screen';
 import { clampView, FIT, MAX_ZOOM, panBy, zoomAbout, type View } from '../screen/view';
 import { el, isTyping } from './dom';
 import { createExportSide } from './exportSide';
@@ -42,6 +44,8 @@ export interface ExportView {
   readonly settled: boolean;
   /** The picture as it was last made, or null before there is one. */
   readonly picture: Picture | null;
+  /** Where a place of the globe is in the picture, in the picture's own pixels, or null where its map does not show the place. */
+  project(place: LonLat): [number, number] | null;
   open(): void;
   close(): void;
 }
@@ -279,7 +283,7 @@ export function createExportView(
       const side = CHECK / at.s;
       for (let row = 0; row * side < size.height; row++) for (let col = row % 2; col * side < size.width; col += 2) to.fillRect(col * side, row * side, side, side);
     }
-    drawScene(to, exported.scene, 0, snap.style, { lineScale, over: true });
+    drawScene(to, exported.scene, 0, snap.style, { lineScale, over: true, ground: exported.ground?.canvas });
     to.restore();
   }
 
@@ -564,6 +568,11 @@ export function createExportView(
     },
     get picture() {
       return picture;
+    },
+    project(place) {
+      if (!picture) return null;
+      const { compiled, screen } = picture.exported.member;
+      return isShown(compiled, place) ? projectPoint(compiled, screen, place) : null;
     },
     open: openView,
     close,

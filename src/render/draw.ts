@@ -261,13 +261,13 @@ function clipToOutline(ctx: CanvasRenderingContext2D, scene: Scene, frame: Frame
 }
 
 /** What a frame works out once and uses in both groups: the outline, where the canvas has paths to keep. Dashes are `dashScale` times as long as on screen. */
-type Frame = { t: number; dashScale: number; quick: boolean; outline?: Path2D };
+type Frame = { t: number; dashScale: number; quick: boolean; outline?: Path2D; ground?: CanvasImageSource };
 
 function drawGroup(ctx: CanvasRenderingContext2D, scene: Scene, behind: boolean, frame: Frame, style: Style, base: DOMMatrix): void {
   const { t } = frame;
   // What a map cannot show folds over in a morph, so where its ocean comes as cells it is filled from those.
   const cells = scene.layers.capOcean;
-  if (cells) fillCells(ctx, cells, behind, t, style.ocean);
+  if (cells && !frame.ground) fillCells(ctx, cells, behind, t, style.ocean);
   // The layer that what is being painted is kept within, by a clip that is on until something is painted that is not.
   let inside: string | null = null;
   const leave = () => {
@@ -283,7 +283,8 @@ function drawGroup(ctx: CanvasRenderingContext2D, scene: Scene, behind: boolean,
       if (within && !clipWithin(ctx, scene.layers[within] ?? [], behind, t)) continue;
       inside = within ?? null;
     }
-    if (fill) {
+    // On a picture of the Earth the sea is in the picture, and is not filled over it.
+    if (fill && !(layer === 'ocean' && frame.ground)) {
       if (rest && (frame.quick || !pieces.every(still))) continue;
       // Pieces that lie edge to edge are one shape, and filled as one.
       if (seam) fillWhole(ctx, pieces, behind, t, fill(style), layer === 'ocean' && cells !== undefined);
@@ -323,8 +324,11 @@ function widened(style: Style, by: number): Style {
  * look as they do on screen. A `background` of null leaves the canvas clear behind the map, where the style's own is the default.
  * With `over`, the canvas is left as it is and the scene painted on what it has. With `quick`, what is only worth painting for a
  * map that is still is left out: the map is on its way somewhere, and the frame after this one will paint over it.
+ *
+ * A `ground` is a picture of the Earth, warped as the map is and as large as the picture is, for a map at rest: it is drawn where
+ * the sea would be filled, within the map's outline, and everything else is painted on it.
  */
-export function drawScene(ctx: CanvasRenderingContext2D, scene: Scene, t: number, style: Style, { lineScale = 1, background, over = false, quick = false }: { lineScale?: number; background?: string | null; over?: boolean; quick?: boolean } = {}): void {
+export function drawScene(ctx: CanvasRenderingContext2D, scene: Scene, t: number, style: Style, { lineScale = 1, background, over = false, quick = false, ground }: { lineScale?: number; background?: string | null; over?: boolean; quick?: boolean; ground?: CanvasImageSource } = {}): void {
   const base = ctx.getTransform();
   ctx.globalAlpha = 1;
   if (!over) {
@@ -338,8 +342,14 @@ export function drawScene(ctx: CanvasRenderingContext2D, scene: Scene, t: number
   }
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
-  const frame: Frame = { t, dashScale: lineScale, quick };
+  const frame: Frame = { t, dashScale: lineScale, quick, ground };
   const widths = widened(style, lineScale);
+  if (ground) {
+    ctx.save();
+    clipToOutline(ctx, scene, frame);
+    ctx.drawImage(ground, 0, 0);
+    ctx.restore();
+  }
   drawGroup(ctx, scene, true, frame, widths, base);
   drawGroup(ctx, scene, false, frame, widths, base);
   ctx.globalAlpha = 1;

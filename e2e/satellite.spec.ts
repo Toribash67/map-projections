@@ -1,0 +1,200 @@
+import { expect, test, type Page } from '@playwright/test';
+import { open, openExport, pick, pictured, settle } from './support';
+
+const side = (page: Page) => page.locator('#export-side');
+/** Picks what the picture lies on, and waits for the picture. */
+const ground = async (page: Page, name: 'Drawn' | 'Satellite') => {
+  await side(page).getByRole('radio', { name, exact: true }).check();
+  await pictured(page);
+};
+type Place = [number, number];
+/** The pixel of the Earth's picture, as it is warped for the picture to export, at a place of the globe: red, green, blue and how solid. Null where the map does not show the place. */
+const at = (page: Page, place: Place): Promise<number[] | null> =>
+  page.evaluate((place) => {
+    const view = (window as any).__export;
+    const xy = view.project(place);
+    if (!xy) return null;
+    const canvas: HTMLCanvasElement = view.picture.exported.ground.canvas;
+    return [...canvas.getContext('2d')!.getImageData(Math.round(xy[0]), Math.round(xy[1]), 1, 1).data];
+  }, place);
+/** The same at a pixel of the picture. */
+const pixel = (page: Page, x: number, y: number): Promise<number[]> =>
+  page.evaluate(([x, y]) => [...((window as any).__export.picture.exported.ground.canvas as HTMLCanvasElement).getContext('2d')!.getImageData(x!, y!, 1, 1).data], [x, y]);
+
+const SAHARA: Place = [10, 23];
+const PACIFIC: Place = [-140, 0];
+const GREENLAND: Place = [-40, 75];
+
+/** A stop in the export view at the coast the map has, on the Earth's picture. */
+async function onSatellite(page: Page, id: string, centre?: { lon: number; lat: number; tilt: number }) {
+  await open(page);
+  await pick(page, id);
+  await settle(page);
+  if (centre) {
+    await page.evaluate((orientation) => {
+      (window as any).__app.setLive({ orientation });
+    }, centre);
+    await settle(page);
+  }
+  await openExport(page);
+  await side(page).getByRole('combobox', { name: 'Detail' }).selectOption('110m');
+  await pictured(page);
+  await ground(page, 'Satellite');
+}
+
+const sandy = (c: number[]) => c[0]! > c[2]! + 40;
+const watery = (c: number[]) => c[2]! > c[0]! + 20;
+const icy = (c: number[]) => Math.min(c[0]!, c[1]!, c[2]!) > 170;
+
+for (const id of ['robinson', 'mercator', 'goode', 'peirce', 'butterfly']) {
+  test(`${id}: the Sahara is sand, the Pacific is sea and Greenland is ice`, async ({ page }) => {
+    await onSatellite(page, id);
+    const [sahara, pacific, greenland] = [await at(page, SAHARA), await at(page, PACIFIC), await at(page, GREENLAND)];
+    expect(sahara && sandy(sahara), `Sahara ${sahara}`).toBe(true);
+    expect(pacific && watery(pacific), `Pacific ${pacific}`).toBe(true);
+    expect(greenland && icy(greenland), `Greenland ${greenland}`).toBe(true);
+    for (const c of [sahara!, pacific!, greenland!]) expect(c[3]).toBe(255);
+  });
+}
+
+test('a globe turned to Africa has the Sahara and Greenland, and no Pacific', async ({ page }) => {
+  await onSatellite(page, 'globe', { lon: 10, lat: 30, tilt: 0 });
+  const [sahara, pacific, greenland] = [await at(page, SAHARA), await at(page, PACIFIC), await at(page, GREENLAND)];
+  expect(sahara && sandy(sahara), `Sahara ${sahara}`).toBe(true);
+  expect(greenland && icy(greenland), `Greenland ${greenland}`).toBe(true);
+  expect(pacific).toBeNull();
+});
+
+test('an azimuthal map is the Earth to its rim: nothing of the far point lies across it', async ({ page }) => {
+  // The far point of the globe is the whole rim of this map. Queensland and New Zealand are near the rim, and are land.
+  await onSatellite(page, 'azimuthal-equidistant');
+  const [queensland, zealand, sahara] = [await at(page, [146, -24]), await at(page, [170.5, -44.5]), await at(page, SAHARA)];
+  expect(queensland && queensland[0]! > queensland[2]! + 20, `Queensland ${queensland}`).toBe(true);
+  expect(zealand && zealand[1]! > zealand[2]!, `New Zealand ${zealand}`).toBe(true);
+  expect(sahara && sandy(sahara), `Sahara ${sahara}`).toBe(true);
+});
+
+test('a tilted map has no streak through its pole', async ({ page }) => {
+  await onSatellite(page, 'mollweide', { lon: 30, lat: 60, tilt: 40 });
+  const run = await page.evaluate(() => {
+    const view = (window as any).__export;
+    const [x, y] = view.project([0, 89.9]);
+    const canvas: HTMLCanvasElement = view.picture.exported.ground.canvas;
+    return [...canvas.getContext('2d')!.getImageData(Math.round(x) - 10, Math.round(y) - 10, 20, 20).data];
+  });
+  // The Arctic Ocean all about the pole, which in this picture of the Earth has no ice on it: every pixel solid, sea, and like its
+  // neighbour. A triangle that took its longitudes the wrong way round the pole would draw a streak of land through it.
+  for (let i = 0; i < run.length; i += 4) {
+    expect(run[i + 3]).toBe(255);
+    expect(watery(run.slice(i, i + 3)), `pixel ${i / 4}: ${run.slice(i, i + 3)}`).toBe(true);
+    if (i % 80 !== 0) for (const k of [0, 1, 2]) expect(Math.abs(run[i + k]! - run[i + k - 4]!)).toBeLessThan(60);
+  }
+});
+
+test('the picture lies under the coast: land within it and sea without, all along a shore', async ({ page }) => {
+  await onSatellite(page, 'robinson');
+  // Either side of the coast of West Africa, half a degree inland and half a degree out to sea, where the desert meets the Atlantic.
+  for (const lat of [20, 22, 24]) {
+    const shore = lat === 20 ? -16.3 : lat === 22 ? -16.9 : -15.8;
+    const [land, sea] = [await at(page, [shore + 1.2, lat]), await at(page, [shore - 1.2, lat])];
+    expect(land && sandy(land), `land at ${lat}: ${land}`).toBe(true);
+    expect(sea && watery(sea), `sea at ${lat}: ${sea}`).toBe(true);
+  }
+});
+
+test('outside the map there is nothing', async ({ page }) => {
+  await onSatellite(page, 'robinson');
+  expect((await pixel(page, 2, 2))[3]).toBe(0);
+  // And the picture as it is shown has the Earth in it: sand where the Sahara is on the window.
+  const shown = await page.evaluate((place) => {
+    const view = (window as any).__export;
+    const canvas = document.querySelector<HTMLCanvasElement>('.preview-canvas')!;
+    const { data, width, height } = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height);
+    let [sand, sea] = [0, 0];
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i]! > data[i + 2]! + 60 && data[i]! > 150) sand++;
+      if (data[i + 2]! > data[i]! + 40 && data[i]! < 40) sea++;
+    }
+    return { sand: sand / (width * height), sea: sea / (width * height), has: view.project(place) !== null };
+  }, SAHARA);
+  expect(shown.sand).toBeGreaterThan(0.01);
+  expect(shown.sea).toBeGreaterThan(0.15);
+});
+
+/** Saves the picture as it is chosen, and gives the file as the page was handed it, as a data URL. */
+async function saved(page: Page): Promise<string> {
+  await page.evaluate(() => {
+    const w = window as any;
+    if (w.__made) return;
+    w.__made = [];
+    const make = URL.createObjectURL;
+    URL.createObjectURL = (blob: Blob) => {
+      w.__made.push(blob);
+      return make(blob);
+    };
+  });
+  await Promise.all([page.waitForEvent('download'), side(page).locator('.export-go').click()]);
+  return page.evaluate(
+    () =>
+      new Promise<string>((done) => {
+        const reader = new FileReader();
+        reader.onload = () => done(reader.result as string);
+        reader.readAsDataURL((window as any).__made.at(-1));
+      }),
+  );
+}
+
+test('the file is the picture: the Earth within the map, and nothing outside it on a clear background', async ({ page }) => {
+  await onSatellite(page, 'robinson');
+  await side(page).getByRole('radio', { name: 'Transparent', exact: true }).check();
+  await side(page).getByRole('combobox', { name: 'Size' }).selectOption({ label: 'Custom' });
+  await side(page).getByRole('spinbutton', { name: 'Width in pixels' }).fill('1500');
+  await pictured(page);
+  const url = await saved(page);
+  const read = await page.evaluate(
+    async ([url, place]) => {
+      const image = new Image();
+      image.src = url as string;
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      [canvas.width, canvas.height] = [image.naturalWidth, image.naturalHeight];
+      const ctx = canvas.getContext('2d')!;
+      ctx.drawImage(image, 0, 0);
+      const [x, y] = (window as any).__export.project(place);
+      return { width: canvas.width, corner: [...ctx.getImageData(2, 2, 1, 1).data], sahara: [...ctx.getImageData(Math.round(x), Math.round(y), 1, 1).data] };
+    },
+    [url, SAHARA] as const,
+  );
+  expect(read.width).toBe(1500);
+  expect(read.corner[3]).toBe(0);
+  expect(read.sahara[3]).toBe(255);
+  expect(sandy(read.sahara), `Sahara ${read.sahara}`).toBe(true);
+});
+
+test('a title typed does not warp the picture again', async ({ page }) => {
+  await onSatellite(page, 'robinson');
+  await page.evaluate(() => ((window as any).__ground = (window as any).__export.picture.exported.ground.canvas));
+  await side(page).getByRole('checkbox', { name: 'Title box', exact: true }).check();
+  await pictured(page);
+  await side(page).getByRole('textbox', { name: 'Title', exact: true }).fill('The Earth');
+  await pictured(page);
+  expect(await page.evaluate(() => (window as any).__ground === (window as any).__export.picture.exported.ground.canvas)).toBe(true);
+});
+
+test('a picture that is drawn fetches no tile, and one of the Earth fetches only what it needs', async ({ page }) => {
+  const tiles: string[] = [];
+  page.on('request', (request) => {
+    if (request.url().includes('/satellite/')) tiles.push(new URL(request.url()).pathname);
+  });
+  await open(page);
+  await pick(page, 'robinson');
+  await settle(page);
+  await openExport(page);
+  await side(page).getByRole('combobox', { name: 'Detail' }).selectOption('110m');
+  await pictured(page);
+  expect(tiles).toEqual([]);
+  await ground(page, 'Satellite');
+  expect(tiles.length).toBeGreaterThan(0);
+  // A picture the size of the window is drawn from the coarse levels: none of the finest is asked for.
+  expect(tiles.filter((path) => path.includes('/satellite/3/'))).toEqual([]);
+});

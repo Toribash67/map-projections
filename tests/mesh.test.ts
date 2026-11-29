@@ -114,6 +114,23 @@ describe('the mesh', () => {
     expect(tried).toBeGreaterThan(100);
   });
 
+  test.each(STOPS)('%s: no triangle strays from its place, however steep the map is there', (id) => {
+    // Hard by a point that the map draws as a ring, as the far point of an azimuthal map, a triangle whose corners are far apart on
+    // the ring would lie across the map as a chord of it, over what belongs there. The middle of every triangle is where it should be.
+    const made = meshOf(id);
+    const { mesh } = made;
+    let worst = 0;
+    for (let t = 0; t < mesh.triangles.length; t += 3) {
+      const corners = [0, 1, 2].map((k) => mesh.triangles[t + k]!);
+      const vectors = corners.map((i) => vectorOf(mesh, i));
+      const middle = placeOf([0, 1, 2].map((k) => vectors[0]![k]! + vectors[1]![k]! + vectors[2]![k]!));
+      const at = corners.map((i) => positionOf(mesh, i));
+      const off = miss(made, middle, [(at[0]![0] + at[1]![0] + at[2]![0]) / 3, (at[0]![1] + at[1]![1] + at[2]![1]) / 3]);
+      if (off !== null) worst = Math.max(worst, off);
+    }
+    expect(worst).toBeLessThan(1.5);
+  });
+
   test('the whole of a map is covered, and none of it twice', () => {
     // The triangles of Robinson, whose outline the fitted screen fills from side to side, come to the area of its outline.
     for (const id of ['robinson', 'goode', 'stereographic']) {

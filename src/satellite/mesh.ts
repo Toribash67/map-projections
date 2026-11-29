@@ -28,11 +28,15 @@ const rad = Math.PI / 180;
 type Pair = [number, number];
 type Vec = [number, number, number];
 
-// The cells a region starts as, in degrees, and how many times over one may be halved: down to a thirty-second of a degree.
+// The cells a region starts as, in degrees, and how many of the smallest a cell may be halved to are along its side: the smallest
+// is a five-hundredth of a degree. Only hard by a point that a map draws as a ring, or as a line, is any cell so small.
 const ROOT = 2;
-const FINE = 64;
-// A cell that the edge of the map runs through is halved to an eighth of a degree, and then cut along the edge.
-const RIM = 4;
+const FINE = 1024;
+// A cell that the edge of the map runs through is halved to an eighth of a degree at least, and then cut along the edge.
+const RIM = FINE / 16;
+// A cell that cannot be halved again, and is still this many pixels from true, is left out: a gap too small to see is better than a
+// triangle that lies across the map.
+const WILD = 1;
 // More cells than this and no cell is halved further, however the map bends: a mesh has to end.
 const MOST = 1_500_000;
 // Of the picture's area, the share that is left out as the very worst when saying how much finer than its source a picture is.
@@ -55,7 +59,8 @@ class Corners {
   }
 }
 
-type Leaf = { ix: number; iy: number; size: number; rim: boolean };
+/** A cell that is drawn. One that the rim of the map runs through has what is left of it on the map's side: its corners, in order. */
+type Leaf = { ix: number; iy: number; size: number; kept?: number[] };
 
 /**
  * The mesh of a map on a picture. Each region the map draws in one piece (the whole frame, or a lobe of an interrupted map) is laid
@@ -106,6 +111,23 @@ export function buildMesh({ compiled: c, screen: s }: { compiled: CompiledProjec
       return Math.hypot(at[0] - (p[0] + q[0]) / 2, at[1] - (p[1] + q[1]) / 2);
     };
 
+    // Where a side of a cell crosses the rim: the last point of it that the map shows, the same for both cells that have the side.
+    const crossings = new Map<string, number>();
+    const crossing = (shown: number, hidden: number): number => {
+      const key = shown < hidden ? `${shown} ${hidden}` : `${hidden} ${shown}`;
+      let id = crossings.get(key);
+      if (id !== undefined) return id;
+      const at = (t: number): LonLat => [0, 1].map((k) => corners.frame[2 * shown + k]! + t * (corners.frame[2 * hidden + k]! - corners.frame[2 * shown + k]!)) as LonLat;
+      let [lo, hi] = [0, 1];
+      for (let i = 0; i < 40; i++) {
+        const t = (lo + hi) / 2;
+        if (place(...at(t))) lo = t;
+        else hi = t;
+      }
+      crossings.set(key, (id = add(...at(lo))));
+      return id;
+    };
+
     const leaves: Leaf[] = [];
     const cell = (ix: number, iy: number, size: number): void => {
       const [sw, se, ne, nw] = [corner(ix, iy), corner(ix + size, iy), corner(ix + size, iy + size), corner(ix, iy + size)];
@@ -119,11 +141,32 @@ export function buildMesh({ compiled: c, screen: s }: { compiled: CompiledProjec
         for (const [dx, dy] of [[0, 0], [h, 0], [0, h], [h, h]]) cell(ix + dx!, iy + dy!, h);
       };
       if (shown < 9) {
-        if (size > RIM) quarter();
-        else leaves.push({ ix, iy, size, rim: true });
+        if (size > RIM) return quarter();
+        // What is left of the cell on the map's side of the rim, corner by corner, with a new corner wherever a side crosses the rim.
+        const ring = [sw, se, ne, nw];
+        const kept: number[] = [];
+        const crossed = new Set<number>();
+        ring.forEach((a, k) => {
+          const b = ring[(k + 1) % 4]!;
+          if (corners.on[a]) kept.push(a);
+          if (corners.on[a] === corners.on[b]) return;
+          const at = corners.on[a] ? crossing(a, b) : crossing(b, a);
+          crossed.add(at);
+          kept.push(at);
+        });
+        if (kept.length < 3) return;
+        // Its sides, but those that run along the rim from one crossing to the next, are held to the tolerance like any other's.
+        let miss = 0;
+        kept.forEach((a, k) => {
+          const b = kept[(k + 1) % kept.length]!;
+          if (crossed.has(a) && crossed.has(b)) return;
+          miss = Math.max(miss, off(place((corners.frame[2 * a]! + corners.frame[2 * b]!) / 2, (corners.frame[2 * a + 1]! + corners.frame[2 * b + 1]!) / 2), a, b));
+        });
+        if (miss > tolerance && size > 1 && leaves.length < MOST) return quarter();
+        if (miss <= WILD) leaves.push({ ix, iy, size, kept });
         return;
       }
-      if (size > 1 && leaves.length < MOST) {
+      {
         // The cell is drawn as two triangles that share the side from its south-west to its north-east corner. Along that side the
         // globe goes evenly from the one corner to the other, which at a pole is not the middle of the cell's sheet.
         const [a, b] = [unit(west, south), unit(east, north)];
@@ -136,9 +179,10 @@ export function buildMesh({ compiled: c, screen: s }: { compiled: CompiledProjec
         while (lon > east + 180) lon -= 360;
         const across = place(Math.min(east, Math.max(west, lon)), Math.min(north, Math.max(south, lat)));
         const miss = Math.max(off(sides[0]!, sw, se), off(sides[1]!, se, ne), off(sides[2]!, ne, nw), off(sides[3]!, nw, sw), off(across, sw, ne));
-        if (miss > tolerance) return quarter();
+        if (miss > tolerance && size > 1 && leaves.length < MOST) return quarter();
+        if (miss > WILD) return;
       }
-      leaves.push({ ix, iy, size, rim: false });
+      leaves.push({ ix, iy, size });
     };
     for (let row = 0; row < rows; row++) for (let col = 0; col < cols; col++) cell(col * FINE, row * FINE, FINE);
 
@@ -167,37 +211,12 @@ export function buildMesh({ compiled: c, screen: s }: { compiled: CompiledProjec
       straighten(ix, iy, ix, iy + size);
     }
 
-    // Where a side of a cell crosses the rim: the last point of it that the map shows, the same for both cells that have the side.
-    const crossings = new Map<string, number>();
-    const crossing = (shown: number, hidden: number): number => {
-      const key = shown < hidden ? `${shown} ${hidden}` : `${hidden} ${shown}`;
-      let id = crossings.get(key);
-      if (id !== undefined) return id;
-      const at = (t: number): LonLat => [0, 1].map((k) => corners.frame[2 * shown + k]! + t * (corners.frame[2 * hidden + k]! - corners.frame[2 * shown + k]!)) as LonLat;
-      let [lo, hi] = [0, 1];
-      for (let i = 0; i < 40; i++) {
-        const t = (lo + hi) / 2;
-        if (place(...at(t))) lo = t;
-        else hi = t;
-      }
-      crossings.set(key, (id = add(...at(lo))));
-      return id;
-    };
-
-    for (const { ix, iy, size, rim } of leaves) {
-      const ring = [corner(ix, iy), corner(ix + size, iy), corner(ix + size, iy + size), corner(ix, iy + size)];
-      if (!rim) {
+    for (const { ix, iy, size, kept } of leaves) {
+      if (kept) for (let k = 1; k + 1 < kept.length; k++) triangles.push(kept[0]!, kept[k]!, kept[k + 1]!);
+      else {
+        const ring = [corner(ix, iy), corner(ix + size, iy), corner(ix + size, iy + size), corner(ix, iy + size)];
         triangles.push(ring[0]!, ring[1]!, ring[2]!, ring[0]!, ring[2]!, ring[3]!);
-        continue;
       }
-      // What is left of the cell on the map's side of the rim, corner by corner, with a new corner wherever a side crosses the rim.
-      const kept: number[] = [];
-      ring.forEach((a, k) => {
-        const b = ring[(k + 1) % 4]!;
-        if (corners.on[a]) kept.push(a);
-        if (corners.on[a] !== corners.on[b]) kept.push(corners.on[a] ? crossing(a, b) : crossing(b, a));
-      });
-      for (let k = 1; k + 1 < kept.length; k++) if (corners.on[kept[k]!] && corners.on[kept[k + 1]!]) triangles.push(kept[0]!, kept[k]!, kept[k + 1]!);
     }
   }
 
