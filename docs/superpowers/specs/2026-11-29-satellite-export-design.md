@@ -1,7 +1,8 @@
 # Map Projections Explorer, satellite picture for export: Design
 
 Builds on `2026-11-15-export-view-design.md` and `2026-11-16-world-layers-design.md`. Where
-they disagree, this one wins. Status: proposed, not yet built. Rewritten on 2026-11-29 after
+they disagree, this one wins. Status: phase one built on 2026-11-29; phase two not yet.
+What building it changed is at the end. Rewritten on 2026-11-29 after
 a review against the code; what the review changed is listed at the end.
 
 Source of the request: the owner, on 2026-11-29: "satellite as an option just used when
@@ -46,7 +47,7 @@ With Satellite:
   map's own layers, and a change to them in the export view is a change to the map.
 - Lines and lettering over the picture are not in the theme's colours, which are chosen
   against the theme's land and sea. There is one colour, **Over the picture**, for every
-  line, and the lettering is in it with an edge of the opposite lightness round each
+  line (the graticule and the time zones in it more faintly), and the lettering is in it with an edge of the opposite lightness round each
   letter, so that it reads on snow and on sea alike. Light by default; it can be set.
   What is in the accent colour (drawings, plates, volcanoes, earthquakes, indicatrices)
   stays in it, as the accent is chosen to stand out from anything. The degrees, the
@@ -114,7 +115,7 @@ the picture about it.
 
 **PNG**: the warped picture under the scene, at the export's size.
 
-**SVG**: the warped picture as one JPEG inside the file, at most 4,096 px across, cut by a
+**SVG**: the warped picture as one JPEG inside the file, 4,096 px across, cut by a
 clip path of the map's outline, with the vector layers over it at full sharpness. The
 export view says what size the picture in it is.
 
@@ -197,3 +198,29 @@ the picture is made again once; if that fails, the ground is Drawn and the view 
 - Notes on softness are in the export view, not printed in the title box.
 - The source is tiled from the start, as neither it nor an A1 picture fits one texture.
 - Where the tiles live is decided: the first levels with the site, the rest on a server.
+
+## What building it changed
+
+- **The mesh is not a grid.** Cells are halved where the map bends, down to a five-hundredth
+  of a degree, and a corner in the middle of a larger neighbour's side is put on that
+  side. A grid fine enough for one point that a map draws as a ring, as the far point of
+  an azimuthal map, would have been millions of cells everywhere. A cell at the rim of
+  what a map cannot show is cut along the rim. A smallest cell that is still a pixel from
+  true is left out.
+- **How fine a level is wanted is measured on the sheet**, in degrees of longitude and
+  latitude alike, as the Earth's picture is kept on one. Measured on the globe, every map
+  that draws a pole as a line would count as endlessly finer than its source there, though
+  the sheet draws the pole as a line too.
+- **How much coarser, at the worst**, leaves out the most stretched five-hundredth of the
+  picture's area, and past twenty times is said as "more than 20 times": at the rim of an
+  azimuthal map the true number is in the hundreds, and says nothing.
+- **The graticule and the time zones are fainter** than the other lines over the picture,
+  as they are in a theme. At full strength they were a net over the Earth.
+- **A drawing's picture is made for the drawing**, 4,096 px across, and not taken from the
+  export's: the app's SVG is as large as the window, and its own picture would be a
+  thousand pixels, to be enlarged.
+- **The picture is spread a pixel past the map's edge**, under what is clear there, so that
+  the outline it is cut to is full.
+- **Blue Marble has moved**: it is fetched from `assets.science.nasa.gov`.
+- **Any failure of the Earth's picture** but a picture too large leaves the map drawn in its
+  place, with a line saying so. Not only a tile that does not come.

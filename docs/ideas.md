@@ -105,6 +105,8 @@ Added 2026-11-12, after round two shipped. Martin's first, then Claude's suggest
 
 ## Satellite map, in addition to Natural Earth (Martin)
 
+**Done for a picture to export, as a first phase (2026-11-29).** In the export view the picture can lie on NASA's Blue Marble, as its **Ground**, in place of the fills of sea and land. It is warped by a mesh of the globe that the map's own projection places, so it lies under the coast on every map, and is drawn from tiles of the level its stretch asks for: four levels come with the site, to 8,192 pixels across the world. Lines and names over it are in a colour of their own, the names edged. It is in the PNG, and in the SVG as a picture of 4,096 pixels cut to the map. Where the export is finer than the Earth's picture, the view says over how much of the map and by how much. See `docs/superpowers/specs/2026-11-29-satellite-export-design.md`. **Still to do:** the finer levels, down to 610 m, from a server of the owner's (phase two of that design); the satellite on the map as it is explored, which the notes below are about; night lights, land cover and relief, which can come by the same tiles and mesh.
+
 A satellite picture of the Earth as a base layer, switchable with the drawn Natural Earth map.
 
 Notes on how it might work:
@@ -148,7 +150,7 @@ What an atlas plate has that this map does not yet. Suggested by Claude when Mar
 
 **Moved (2026-11-15): the export view.** The finer layers slowed the map as it moved, so the map as it is explored went back to its own few layers, and everything above now belongs to the picture for export: the Export button opens a view of the picture itself, drawn from the coast the file will have (down to 1:10m), with these layers, the names, the frame and the title box chosen beside it. There a name can be dragged to a better place or taken off. See `docs/superpowers/specs/2026-11-15-export-view-design.md`.
 
-**Done (2026-11-16): layers of the world.** In the export view the land can be coloured by its height, its biomes or its climates, with a legend; and the picture can have ice, time zones, the date line, states and provinces, the tectonic plates with volcanoes and earthquakes, and capitals, cities, peaks, ranges and deserts by name. So the biomes layer above, and of the thematic layers below the climate zones, the plates, the ice and the time zones, are done. See `docs/superpowers/specs/2026-11-16-world-layers-design.md`. **Still to do:** land cover, relief and night lights, which are pictures; currents and winds.
+**Done (2026-11-16): layers of the world.** In the export view the land can be coloured by its height, its biomes or its climates, with a legend; and the picture can have ice, time zones, the date line, states and provinces, the tectonic plates with volcanoes and earthquakes, and capitals, cities, peaks, ranges and deserts by name. So the biomes layer above, and of the thematic layers below the climate zones, the plates, the ice and the time zones, are done. See `docs/superpowers/specs/2026-11-16-world-layers-design.md`. **Still to do:** land cover, relief and night lights, which are pictures, and now have a way in (see the satellite map above); currents and winds.
 
 **A first print round: all vector, all fit what is built.**
 
