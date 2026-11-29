@@ -23,3 +23,8 @@ test('tiles that did not come are said, with or without the rest', () => {
   expect(softText({ factor: 0.8, share: 0 }, 1)).toBe('1 tile of the Earth\'s picture could not be fetched, and it is coarser where it is.');
   expect(softText({ factor: 2, share: 0.5 }, 3)).toBe('The picture of the Earth is coarser than this export over 50% of the map, by up to 2 times. 3 tiles of the Earth\'s picture could not be fetched, and it is coarser where they are.');
 });
+
+test('of a drawing it says how large the picture in it is, before anything else', () => {
+  expect(softText({ factor: 0.8, share: 0 }, 0, 4096)).toBe('In a drawing the Earth is a picture 4,096 pixels across.');
+  expect(softText({ factor: 2, share: 0.5 }, 0, 4096)).toBe('In a drawing the Earth is a picture 4,096 pixels across. The picture of the Earth is coarser than this export over 50% of the map, by up to 2 times.');
+});

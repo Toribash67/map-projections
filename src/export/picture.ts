@@ -50,13 +50,24 @@ export class PictureMaker {
   }
 
   /** Everything the Earth's picture depends on: where the map goes, and whether it is for a picture in pixels or for a drawing, which carries one of its own size. */
-  private groundKey(snap: Snapshot, opts: ExportOptions): string {
+  groundKey(snap: Snapshot, opts: ExportOptions): string {
     return this.placeKey(snap, opts) + (opts.format === 'svg' ? 'svg' : '');
   }
 
   /** Whether the scene of this picture is here already, so that making it takes no time to speak of. */
   has(snap: Snapshot, opts: ExportOptions): boolean {
     return this.scene?.key === this.sceneKey(snap, opts) && this.scene.drawings === snap.drawings && (snap.layers.ground !== 'satellite' || this.ground?.key === this.groundKey(snap, opts));
+  }
+
+  /**
+   * Lets go of the Earth's picture, and of the picture last made if it lay on it: one for print is hundreds of megabytes, and is
+   * kept only while it is looked at. The scene and the lettering, which are small, are kept.
+   */
+  release(): void {
+    if (!this.ground) return;
+    this.ground = null;
+    this.whole = null;
+    this.last = null;
   }
 
   /** The picture of a map, with the choices made for it and what has been done to its lettering by hand. */

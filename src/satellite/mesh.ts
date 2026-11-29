@@ -1,5 +1,5 @@
 import type { CompiledProjection, LonLat } from '../projections/types';
-import { projectFrame, regions, type Region, type ScreenTransform } from '../screen/screen';
+import { projectFrame, regions, type Region, type ScreenTransform, type Viewport } from '../screen/screen';
 import { TILE } from './pyramid';
 
 /**
@@ -37,8 +37,16 @@ const RIM = FINE / 16;
 // A cell that cannot be halved again, and is still this many pixels from true, is left out: a gap too small to see is better than a
 // triangle that lies across the map.
 const WILD = 1;
-// More cells than this and no cell is halved further, however the map bends: a mesh has to end.
+// More cells than this and the mesh is given up: a mesh has to end, and one that ended short would leave holes in the picture.
 const MOST = 1_500_000;
+
+/** A map bends too much, at the size of this picture, for a mesh of it to be made. */
+export class MeshTooFine extends Error {
+  constructor() {
+    super('The map is too finely bent for a picture of the Earth at this size');
+    this.name = 'MeshTooFine';
+  }
+}
 // Of the picture's area, the share that is left out as the very worst when saying how much finer than its source a picture is.
 const WORST = 0.002;
 
@@ -68,8 +76,13 @@ type Leaf = { ix: number; iy: number; size: number; kept?: number[] };
  * tolerance. So the mesh is fine where the map bends and coarse where it does not. A corner that comes to lie in the middle of a
  * larger neighbour's side is put on that side, so that no gap opens between the two. Where the map ends inside a cell, at the rim of
  * what it cannot show, the cell is cut along the rim.
+ *
+ * `picture` is how large the picture is, where the map is larger than it: a picture of a view zoomed in shows a small part of the
+ * map, and at the picture's scale the rest of the map is a mesh of millions of cells that are never seen. A cell that lies off the
+ * picture is left out, and is not halved. Without it the mesh is of the whole map. Throws `MeshTooFine` where even so it would have
+ * more cells than a mesh can.
  */
-export function buildMesh({ compiled: c, screen: s }: { compiled: CompiledProjection; screen: ScreenTransform }, tolerance = TOLERANCE): Mesh {
+export function buildMesh({ compiled: c, screen: s }: { compiled: CompiledProjection; screen: ScreenTransform }, tolerance = TOLERANCE, picture?: Viewport): Mesh {
   // The frame is the globe turned: where its three axes point says where any point of it is.
   const axes = ([[0, 0], [90, 0], [0, 90]] as LonLat[]).map((p) => unit(...c.fromFrame(p)));
   const toGlobe = (f: Vec): Vec => [0, 1, 2].map((k) => f[0] * axes[0]![k]! + f[1] * axes[1]![k]! + f[2] * axes[2]![k]!) as Vec;
@@ -78,6 +91,18 @@ export function buildMesh({ compiled: c, screen: s }: { compiled: CompiledProjec
 
   const corners = new Corners();
   const triangles: number[] = [];
+  let cells = 0;
+  /**
+   * Whether places on the picture, which are of one cell, are all so far off it that the cell is too: the box round them, widened
+   * by `share` of its own size and two pixels more, since a cell that bends reaches a little past the places it was tried at.
+   */
+  const offPicture = (places: (Pair | null)[], share: number): boolean => {
+    if (!picture) return false;
+    let [left, right, top, bottom] = [Infinity, -Infinity, Infinity, -Infinity];
+    for (const at of places) if (at) [left, right, top, bottom] = [Math.min(left, at[0]), Math.max(right, at[0]), Math.min(top, at[1]), Math.max(bottom, at[1])];
+    const margin = share * Math.max(right - left, bottom - top) + 2;
+    return right + margin < 0 || left - margin > picture.width || bottom + margin < 0 || top - margin > picture.height;
+  };
   for (const region of regions(c)) meshRegion(region);
 
   function meshRegion(r: Region): void {
@@ -138,10 +163,14 @@ export function buildMesh({ compiled: c, screen: s }: { compiled: CompiledProjec
       const shown = [sw, se, ne, nw].filter((id) => corners.on[id]).length + sides.filter((p) => p !== null).length + (centre ? 1 : 0);
       if (shown === 0) return;
       const quarter = () => {
+        if (cells >= MOST) throw new MeshTooFine();
         for (const [dx, dy] of [[0, 0], [h, 0], [0, h], [h, h]]) cell(ix + dx!, iy + dy!, h);
       };
+      const tried = [...[sw, se, ne, nw].map((id) => (corners.on[id] ? xy(id) : null)), ...sides, centre];
       if (shown < 9) {
-        if (size > RIM) return quarter();
+        // With the rim in it, a cell may reach from the places it was tried at to the rim, wherever on the picture that is: only
+        // one that was tried at several places, and is well off the picture at all of them, is taken to be off it.
+        if (size > RIM) return shown >= 4 && offPicture(tried, 1) ? undefined : quarter();
         // What is left of the cell on the map's side of the rim, corner by corner, with a new corner wherever a side crosses the rim.
         const ring = [sw, se, ne, nw];
         const kept: number[] = [];
@@ -154,7 +183,7 @@ export function buildMesh({ compiled: c, screen: s }: { compiled: CompiledProjec
           crossed.add(at);
           kept.push(at);
         });
-        if (kept.length < 3) return;
+        if (kept.length < 3 || offPicture(kept.map(xy), 0.5)) return;
         // Its sides, but those that run along the rim from one crossing to the next, are held to the tolerance like any other's.
         let miss = 0;
         kept.forEach((a, k) => {
@@ -162,10 +191,14 @@ export function buildMesh({ compiled: c, screen: s }: { compiled: CompiledProjec
           if (crossed.has(a) && crossed.has(b)) return;
           miss = Math.max(miss, off(place((corners.frame[2 * a]! + corners.frame[2 * b]!) / 2, (corners.frame[2 * a + 1]! + corners.frame[2 * b + 1]!) / 2), a, b));
         });
-        if (miss > tolerance && size > 1 && leaves.length < MOST) return quarter();
-        if (miss <= WILD) leaves.push({ ix, iy, size, kept });
+        if (miss > tolerance && size > 1) return quarter();
+        if (miss <= WILD) {
+          leaves.push({ ix, iy, size, kept });
+          cells++;
+        }
         return;
       }
+      if (offPicture(tried, 0.5)) return;
       {
         // The cell is drawn as two triangles that share the side from its south-west to its north-east corner. Along that side the
         // globe goes evenly from the one corner to the other, which at a pole is not the middle of the cell's sheet.
@@ -179,10 +212,11 @@ export function buildMesh({ compiled: c, screen: s }: { compiled: CompiledProjec
         while (lon > east + 180) lon -= 360;
         const across = place(Math.min(east, Math.max(west, lon)), Math.min(north, Math.max(south, lat)));
         const miss = Math.max(off(sides[0]!, sw, se), off(sides[1]!, se, ne), off(sides[2]!, ne, nw), off(sides[3]!, nw, sw), off(across, sw, ne));
-        if (miss > tolerance && size > 1 && leaves.length < MOST) return quarter();
+        if (miss > tolerance && size > 1) return quarter();
         if (miss > WILD) return;
       }
       leaves.push({ ix, iy, size });
+      cells++;
     };
     for (let row = 0; row < rows; row++) for (let col = 0; col < cols; col++) cell(col * FINE, row * FINE, FINE);
 
@@ -295,14 +329,19 @@ function densityOf(at: Pair[], globe: Vec[]): number {
  * How a picture compares with the finest level of the Earth's picture there is for it. `factor` is how many times as fine as that
  * level the picture is where it is finest, but for the very worst five hundredth of its area, which is slivers at the poles; at 1 or
  * less the level is fine enough everywhere. `share` is how much of the map's area on the picture is finer than the level at all.
+ *
+ * `picture` is how large the picture is, where the mesh reaches past it, as that of a zoomed view does: what is said is of the
+ * picture, so a triangle whose middle is off it is not counted.
  */
-export function softness(mesh: Mesh, finest: number): { factor: number; share: number } {
+export function softness(mesh: Mesh, finest: number, picture?: Viewport): { factor: number; share: number } {
   const level = (2 * TILE * 2 ** finest) / 360;
   const count = mesh.density.length;
   const areas = new Float64Array(count);
   let [total, soft] = [0, 0];
   for (let t = 0; t < count; t++) {
     const at = [0, 1, 2].map((k): Pair => [mesh.positions[2 * mesh.triangles[3 * t + k]!]!, mesh.positions[2 * mesh.triangles[3 * t + k]! + 1]!]);
+    const [x, y] = [(at[0]![0] + at[1]![0] + at[2]![0]) / 3, (at[0]![1] + at[1]![1] + at[2]![1]) / 3];
+    if (picture && (x < 0 || y < 0 || x > picture.width || y > picture.height)) continue;
     areas[t] = areaOf(at);
     total += areas[t]!;
     if (mesh.density[t]! > level) soft += areas[t]!;

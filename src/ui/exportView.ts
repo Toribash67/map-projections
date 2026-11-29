@@ -111,6 +111,10 @@ export function createExportView(
   // How the picture is looked at, over its fit to the window.
   let view: View = FIT;
   let saving = false;
+  // The Earth's picture that could not be had: of which map at which size, and what was said of it. It is not asked for again by
+  // every change that leaves the map where it is, each of which would wait for it and be refused: only when the ground is chosen
+  // again, the view is opened again, the network comes back, or the map or the size is another.
+  let fallen: { key: string; said: string } | null = null;
 
   const side = createExportSide(app, {
     get print() {
@@ -125,6 +129,7 @@ export function createExportView(
       setPrint({ ...print, on: { ...print.on, [id]: on } }, 0);
     },
     setPrint(patch) {
+      if ('ground' in patch) fallen = null;
       // A title is set at once, with nothing fitted again; a slider comes in a run.
       setPrint({ ...print, ...patch }, 'smallestName' in patch ? SOON : 0);
     },
@@ -183,9 +188,14 @@ export function createExportView(
     // The map does not move while it is covered; if it does all the same, the picture waits for it.
     if (!map) return;
     // The Earth for a ground only where it can be drawn: a choice that was kept is kept, and the picture is drawn without it.
-    const wanted: PrintLayers = print.ground === 'satellite' && !canWarp() ? { ...print, ground: 'drawn' } : print;
-    const snap = pictureOf(map, wanted);
+    const drawn: PrintLayers = { ...print, ground: 'drawn' };
+    let snap = pictureOf(map, print.ground === 'satellite' && !canWarp() ? drawn : print);
     const opts = side.choices(snap);
+    // Where it could not be had a moment ago, for this map at this size, the map is drawn and the same is said.
+    const key = maker.groundKey(snap, opts);
+    if (fallen && fallen.key !== key) fallen = null;
+    let fell = snap.layers.ground === 'satellite' && fallen ? fallen.said : null;
+    if (fell) snap = pictureOf(map, drawn);
     const of = JSON.stringify([snap.state, opts.extent, opts.extent === 'view' ? snap.view : null]);
     if (of !== editsFor) [edits, editsFor, chosen] = [NO_EDITS, of, null];
     const before = picture?.exported.size;
@@ -195,7 +205,6 @@ export function createExportView(
       await new Promise((done) => setTimeout(done, 30));
     }
     try {
-      let fell: string | null = null;
       for (let tries = 1; ; tries++) {
         try {
           picture = await maker.make(snap, opts, edits);
@@ -204,27 +213,41 @@ export function createExportView(
           // A picture that is too large is too large with or without the Earth; anything else that goes wrong with the Earth's
           // picture leaves the map to be drawn as it would be without it, and the choice as it was made, to be tried again.
           if (snap.layers.ground !== 'satellite' || error instanceof ExportTooLarge) throw error;
-          const lost = error instanceof Error && error.name === 'NoWebGL';
+          const name = error instanceof Error ? error.name : '';
           // What draws it may have been taken away and can be had again: once more.
-          if (lost && tries === 1) continue;
-          if (!(error instanceof Error) || (error.name !== 'NoWebGL' && error.name !== 'NoTiles')) console.error(error);
-          fell = lost ? NO_WARP : NO_TILES;
-          picture = await maker.make(pictureOf(map, { ...wanted, ground: 'drawn' }), opts, edits);
+          if (name === 'NoWebGL' && tries === 1) continue;
+          if (name !== 'NoWebGL' && name !== 'NoTiles' && name !== 'MeshTooFine') console.error(error);
+          fell = name === 'NoTiles' ? NO_TILES : NO_WARP;
+          fallen = { key, said: fell };
+          picture = await maker.make(pictureOf(map, drawn), opts, edits);
           break;
         }
       }
       side.notice(fell);
       const { ground } = picture.exported;
-      side.soft(ground ? softText(ground.soft, ground.missed) : null);
+      side.soft(ground ? softText(ground.soft, ground.missed, opts.format === 'svg' ? ground.canvas.width : undefined) : null);
     } catch (error) {
-      side.notice(FAILED);
-      console.error(error);
+      side.notice(error instanceof ExportTooLarge ? TOO_LARGE : FAILED);
+      if (!(error instanceof ExportTooLarge)) console.error(error);
+      // There is no picture as it is asked for: the one before is not shown as if it were, and cannot be saved in its name.
+      forget();
+      side.soft(null);
       return;
     }
     // A picture of another shape is looked at afresh.
     const { size } = picture.exported;
     if (!before || Math.abs(before.width / before.height - size.width / size.height) > 1e-3) view = FIT;
     paint();
+  }
+
+  /** Lets go of the picture: nothing is shown, and nothing can be saved, until one is made. */
+  function forget(): void {
+    picture = null;
+    painted = null;
+    for (const each of [ctx, baseCtx]) {
+      each.setTransform(1, 0, 0, 1, 0, 0);
+      each.clearRect(0, 0, each.canvas.width, each.canvas.height);
+    }
   }
 
   /** The lettering after a move by hand, with nothing made again. */
@@ -244,7 +267,8 @@ export function createExportView(
       await refresh();
       // The button shows that it is at work before the work, which holds the page, begins.
       await new Promise((done) => setTimeout(done, 30));
-      if (!picture) throw new Error('No picture');
+      // It could not be made, and the reason is on the page already.
+      if (!picture) return;
       const blob = await pictureBlob(picture);
       const link = document.createElement('a');
       link.href = URL.createObjectURL(blob);
@@ -560,6 +584,7 @@ export function createExportView(
   function openView(): void {
     if (open || app.snapshot() === null) return;
     setOpen(true);
+    fallen = null;
     view = FIT;
     chosen = null;
     renderZoom();
@@ -577,8 +602,18 @@ export function createExportView(
   function close(): void {
     if (!open) return;
     setOpen(false);
+    // The Earth's picture is as large as the picture for export, and is not carried about while the map is explored.
+    if (picture?.exported.ground) forget();
+    maker.release();
     button.focus({ preventScroll: true });
   }
+
+  // With the network back, what could not be fetched may be: it is asked for again.
+  window.addEventListener('online', () => {
+    if (!fallen) return;
+    fallen = null;
+    if (open) void refresh();
+  });
 
   button.addEventListener('click', openView);
   function renderButton(): void {

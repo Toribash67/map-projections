@@ -21,7 +21,7 @@ export function tileBounds({ z, x, y }: Tile): { lon: number; lat: number; span:
 }
 
 /**
- * The level to draw from where the picture has `density` pixels to a degree of the globe: the coarsest with at least as many of
+ * The level to draw from where the picture has `density` pixels to a degree of the sheet: the coarsest with at least as many of
  * its own, and the finest there is where none has.
  */
 export function levelFor(density: number, finest: number): number {

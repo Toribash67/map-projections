@@ -102,7 +102,6 @@ function makeDrawer(): Drawer | null {
   return made;
 }
 
-
 const keyOf = ({ z, x, y }: Tile): string => `${z}/${x}/${y}`;
 const rad = Math.PI / 180;
 
@@ -115,10 +114,17 @@ function gathered(mesh: Mesh, size: Viewport, finest: number): Map<number, Map<s
   for (let t = 0; t < mesh.density.length; t++) {
     const ids = [mesh.triangles[3 * t]!, mesh.triangles[3 * t + 1]!, mesh.triangles[3 * t + 2]!];
     let [left, right, top, bottom] = [Infinity, -Infinity, Infinity, -Infinity];
-    const middle = [0, 0, 0];
-    ids.forEach((id, k) => {
+    for (const id of ids) {
       const [x, y] = [mesh.positions[2 * id]!, mesh.positions[2 * id + 1]!];
       [left, right, top, bottom] = [Math.min(left, x), Math.max(right, x), Math.min(top, y), Math.max(bottom, y)];
+    }
+    // A pixel is drawn where its middle is in the triangle: a block that the triangle only reaches the edge of has none of it,
+    // and is given it all the same, as the edge may be a middle. A triangle off the picture is in no block.
+    const [c0, c1] = [Math.max(0, Math.floor(left / BLOCK)), Math.min(across - 1, Math.floor(right / BLOCK))];
+    const [r0, r1] = [Math.max(0, Math.floor(top / BLOCK)), Math.min(down - 1, Math.floor(bottom / BLOCK))];
+    if (c0 > c1 || r0 > r1) continue;
+    const middle = [0, 0, 0];
+    ids.forEach((id, k) => {
       const g = [mesh.globe[3 * id]!, mesh.globe[3 * id + 1]!, mesh.globe[3 * id + 2]!];
       for (const i of [0, 1, 2]) middle[i]! += g[i]!;
       points[k] = [Math.atan2(g[1]!, g[0]!) / rad, Math.asin(Math.max(-1, Math.min(1, g[2]!))) / rad];
@@ -126,10 +132,6 @@ function gathered(mesh: Mesh, size: Viewport, finest: number): Map<number, Map<s
     const length = Math.hypot(middle[0]!, middle[1]!, middle[2]!) || 1;
     points[3] = [Math.atan2(middle[1]!, middle[0]!) / rad, Math.asin(Math.max(-1, Math.min(1, middle[2]! / length))) / rad];
     const tiles = tilesCovering(points, levelFor(mesh.density[t]!, finest));
-    // A pixel is drawn where its middle is in the triangle: a block that the triangle only reaches the edge of has none of it,
-    // and is given it all the same, as the edge may be a middle.
-    const [c0, c1] = [Math.max(0, Math.floor(left / BLOCK)), Math.min(across - 1, Math.floor(right / BLOCK))];
-    const [r0, r1] = [Math.max(0, Math.floor(top / BLOCK)), Math.min(down - 1, Math.floor(bottom / BLOCK))];
     for (let row = r0; row <= r1; row++) {
       for (let col = c0; col <= c1; col++) {
         let block = blocks.get(row * across + col);
@@ -160,6 +162,8 @@ function gathered(mesh: Mesh, size: Viewport, finest: number): Map<number, Map<s
  */
 export async function warp(mesh: Mesh, size: Viewport, tiles: TileSource<ImageBitmap>, finest: number): Promise<HTMLCanvasElement> {
   if (!canWarp()) throw new NoWebGL();
+  // One that has been taken away is of no more use, and another may be had. The browser says so in its own time: it is asked.
+  if (drawer?.gl.isContextLost()) drawer = null;
   drawer ??= makeDrawer();
   if (!drawer) throw new NoWebGL();
   const { gl, program, textures, spent, canvas: block } = drawer;
@@ -245,12 +249,17 @@ export async function warp(mesh: Mesh, size: Viewport, tiles: TileSource<ImageBi
       gl.clear(gl.COLOR_BUFFER_BIT);
       gl.uniform2f(corner, bx, by);
       for (let i = 0; i < entries.length; i++) {
-        let texture = textureOf(gots[i]!);
-        // Its picture was given up to make room, while others of this block were drawn: it is fetched again, from the browser's own store.
-        if (!texture) texture = textureOf(await tiles.get(entries[i]!.tile));
+        let got = gots[i]!;
+        let texture = textureOf(got);
+        // Its picture was given up to make room, while others of this block were drawn: it is fetched again, from the browser's own
+        // store. What comes this time may be another tile than came before, the tile itself or one above it.
+        if (!texture) {
+          got = await tiles.get(entries[i]!.tile);
+          texture = textureOf(got);
+        }
         if (!texture) continue;
         gl.bindTexture(gl.TEXTURE_2D, texture);
-        const [asked, came] = [tileBounds(entries[i]!.tile), tileBounds(gots[i]!.of)];
+        const [asked, came] = [tileBounds(entries[i]!.tile), tileBounds(got.of)];
         gl.uniform3f(want, asked.lon, asked.lat, asked.span);
         gl.uniform3f(have, came.lon, came.lat, came.span);
         gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, Uint32Array.from(entries[i]!.corners), gl.STREAM_DRAW);
@@ -268,6 +277,9 @@ export async function warp(mesh: Mesh, size: Viewport, tiles: TileSource<ImageBi
     gl.bindVertexArray(null);
     gl.deleteVertexArray(vao);
     for (const buffer of buffers) gl.deleteBuffer(buffer);
+    // The tiles' pictures are let go with the picture made: the next is of another map or size, and the browser has them still.
+    for (const texture of textures.values()) gl.deleteTexture(texture);
+    textures.clear();
   }
   return out;
 }

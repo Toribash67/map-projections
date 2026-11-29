@@ -132,10 +132,12 @@ export async function exportScene(snap: Snapshot, opts: ExportOptions, placed: P
 export async function exportGround(placed: Placed, across = placed.size.width): Promise<GroundPicture> {
   const [{ buildMesh, softness }, { warp }, { TileSource, loadBitmap }, { BUNDLED }] = await Promise.all([import('../satellite/mesh'), import('../satellite/warp'), import('../satellite/tiles'), import('../satellite/pyramid')]);
   const by = across / placed.size.width;
-  const mesh = buildMesh({ compiled: placed.member.compiled, screen: scaled(placed.member.screen, by) });
+  const size = { width: Math.round(placed.size.width * by), height: Math.round(placed.size.height * by) };
+  // Of what the picture shows, which of a view zoomed in is a small part of the map.
+  const mesh = buildMesh({ compiled: placed.member.compiled, screen: scaled(placed.member.screen, by) }, undefined, size);
   const tiles = new TileSource(loadBitmap, import.meta.env.BASE_URL);
-  const canvas = await warp(mesh, { width: Math.round(placed.size.width * by), height: Math.round(placed.size.height * by) }, tiles, BUNDLED);
-  return { canvas, soft: softness(mesh, BUNDLED), missed: tiles.missed };
+  const canvas = await warp(mesh, size, tiles, BUNDLED);
+  return { canvas, soft: softness(mesh, BUNDLED, size), missed: tiles.missed };
 }
 
 /**

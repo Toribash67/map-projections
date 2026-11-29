@@ -2,7 +2,8 @@ import { describe, expect, test } from 'vitest';
 import { compile, stateForStop } from '../src/projections/compile';
 import type { CompiledProjection, LonLat, Orientation } from '../src/projections/types';
 import { buildMesh, softness, TOLERANCE, type Mesh } from '../src/satellite/mesh';
-import { computeScreen, projectFrame, projectPoint, regions, type ScreenTransform } from '../src/screen/screen';
+import { computeScreen, projectFrame, projectPoint, regions, screenToLonLat, type ScreenTransform } from '../src/screen/screen';
+import { applyView } from '../src/screen/view';
 import { stopOf } from './stopOf';
 
 const rad = Math.PI / 180;
@@ -226,4 +227,90 @@ describe('the mesh', () => {
     expect(soft.share).toBe(0);
     expect(soft.factor).toBeLessThan(1);
   });
+
+  describe('of a zoomed view', () => {
+    // As an export of what the window shows places it: the map fitted to the window, zoomed and moved, and all of it enlarged.
+    const WINDOW = { width: 1400, height: 900 };
+    function zoomed(id: string, across: number, zoom: number, panY: number) {
+      const state = stateForStop(stopOf(id));
+      const c = compile(state);
+      const by = across / WINDOW.width;
+      const s0 = applyView(computeScreen(c, WINDOW, 16), { zoom, panX: 0, panY }, WINDOW);
+      const s: ScreenTransform = { ...s0, k: s0.k * by, tx: s0.tx * by, ty: s0.ty * by };
+      const size = { width: across, height: Math.round(WINDOW.height * by) };
+      const began = performance.now();
+      const mesh = buildMesh({ compiled: c, screen: s }, TOLERANCE, size);
+      return { c, s, mesh, size, took: performance.now() - began };
+    }
+    /** Of the places of a lattice over the picture that the map shows, the share that no triangle holds. */
+    function missing({ c, s, mesh, size }: ReturnType<typeof zoomed>): { shown: number; lost: number } {
+      const CELL = 64;
+      const across = Math.ceil(size.width / CELL);
+      const buckets = new Map<number, number[]>();
+      for (let t = 0; t < mesh.triangles.length; t += 3) {
+        const at = [0, 1, 2].map((k) => positionOf(mesh, mesh.triangles[t + k]!));
+        const [x0, x1] = [Math.min(at[0]![0], at[1]![0], at[2]![0]), Math.max(at[0]![0], at[1]![0], at[2]![0])];
+        const [y0, y1] = [Math.min(at[0]![1], at[1]![1], at[2]![1]), Math.max(at[0]![1], at[1]![1], at[2]![1])];
+        for (let row = Math.max(0, Math.floor(y0 / CELL)); row <= Math.min(Math.ceil(size.height / CELL), Math.floor(y1 / CELL)); row++) {
+          for (let col = Math.max(0, Math.floor(x0 / CELL)); col <= Math.min(across, Math.floor(x1 / CELL)); col++) {
+            const key = row * (across + 1) + col;
+            if (!buckets.has(key)) buckets.set(key, []);
+            buckets.get(key)!.push(t);
+          }
+        }
+      }
+      let [shown, lost] = [0, 0];
+      for (let i = 0; i < 40; i++) {
+        for (let j = 0; j < 24; j++) {
+          const p: Pair = [((i + 0.5) * size.width) / 40, ((j + 0.5) * size.height) / 24];
+          if (!screenToLonLat(c, s, p)) continue;
+          shown++;
+          const held = (buckets.get(Math.floor(p[1] / CELL) * (across + 1) + Math.floor(p[0] / CELL)) ?? []).some((t) => {
+            const [a, b, d] = [0, 1, 2].map((k) => positionOf(mesh, mesh.triangles[t + k]!)) as [Pair, Pair, Pair];
+            const side = (u: Pair, v: Pair) => (v[0] - u[0]) * (p[1] - u[1]) - (v[1] - u[1]) * (p[0] - u[0]);
+            const [x, y, z] = [side(a, b), side(b, d), side(d, a)];
+            return (x >= -1e-6 && y >= -1e-6 && z >= -1e-6) || (x <= 1e-6 && y <= 1e-6 && z <= 1e-6);
+          });
+          if (!held) lost++;
+        }
+      }
+      return { shown, lost };
+    }
+
+    // The cases a review found the Earth missing in, in part or whole, when the mesh was of the whole globe at the picture's scale.
+    test.each([
+      ['albers', 9933, 32, 0],
+      ['werner', 9933, 32, 0],
+      ['transverse-mercator', 9933, 32, 0],
+      ['van-der-grinten', 3840, 16, 4000],
+      ['lambert-azimuthal', 3840, 16, 4000],
+      ['equirectangular', 3840, 32, 8000],
+      ['goode', 9933, 32, 0],
+      ['mercator', 3840, 4, 0],
+    ] as const)('%s at %i px, zoomed %i times: all of the picture that the map shows is in the mesh, and the mesh is of little else', (id, across, zoom, panY) => {
+      const made = zoomed(id, across, zoom, panY);
+      const { shown, lost } = missing(made);
+      expect(shown).toBeGreaterThan(100);
+      expect(lost).toBe(0);
+      // Not the globe: what the picture shows of it, and a margin.
+      expect(made.mesh.triangles.length / 3).toBeLessThan(400_000);
+      expect(made.took).toBeLessThan(3000);
+    });
+
+    test('how much finer a zoomed picture is than the Earth\'s is said of the picture, and not of the world', () => {
+      // Mercator at 4K, zoomed four times about the equator: the picture reaches to 40 degrees or so, and nowhere near the poles.
+      const made = zoomed('mercator', 3840, 4, 0);
+      const level = 8192 / 360;
+      const equator = made.s.k * rad;
+      const top = screenToLonLat(made.c, made.s, [made.size.width / 2, 1])!;
+      const worst = equator / Math.cos(top[1] * rad) / level;
+      const soft = softness(made.mesh, 3, made.size);
+      expect(soft.factor).toBeGreaterThan(equator / level);
+      expect(soft.factor).toBeLessThan(worst * 1.05);
+      expect(soft.share).toBeGreaterThan(0.99);
+      // Of the whole world it would be said to be finer by what it is at 85 degrees.
+      expect(soft.factor).toBeLessThan(0.6 * (equator / Math.cos(85 * rad) / level));
+    });
+  });
 });
+

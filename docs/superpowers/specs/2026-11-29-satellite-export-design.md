@@ -224,3 +224,18 @@ the picture is made again once; if that fails, the ground is Drawn and the view 
 - **Blue Marble has moved**: it is fetched from `assets.science.nasa.gov`.
 - **Any failure of the Earth's picture** but a picture too large leaves the map drawn in its
   place, with a line saying so. Not only a tile that does not come.
+- **The mesh is of what the picture shows.** Of a view zoomed in that is a small part of
+  the map; a mesh of the whole map at that scale ran to millions of cells, ran out, and
+  left the Earth missing with nothing said. A review found it. Where a map still bends too
+  much for a mesh at the size asked, the map is drawn and the view says so. How much
+  coarser the Earth's picture is, is likewise said of the picture and not of the world.
+- **A picture that could not be had is not asked for again by every change.** Only when the
+  ground is chosen again, the view is opened again, the network comes back, or the map or
+  the size is another. Otherwise each letter of a title waited for it and was refused.
+- **The Earth's picture is let go when the view is closed**, and made again when it is
+  opened: one for print is hundreds of megabytes.
+- **The word on the picture is "Drawing…" throughout.** It does not say when tiles are being
+  fetched, as this design said it would: they come from beside the site, in a moment.
+  With a server that may be slow (phase two) it should.
+- **The legend is in the page's colours**, as it is on the page, while what it explains is
+  in the colour for over the picture. Its shapes say which is which.

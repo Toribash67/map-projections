@@ -86,11 +86,12 @@ export function buildOverlay(input: OverlayInput, measure: OverlayMeasure, seas:
   return overlayOf(buildLetters(input, measure, seas, land, world), buildPlateOnly(input, measure).plate, buildOverlayMarks(input, world));
 }
 
-/** The colour a kind of label is lettered in: the degrees in the page's ink, like the frame; the hours and the seas in their own; the rest in the names'. */
 // How wide the edge round a letter is, where it has one, of the letter's size.
 const EDGE = 1 / 6;
 /** Whether a kind of label is on the map, and so has an edge where names have: the degrees are beside it, on the page. */
 const onMapKind = (kind: Label['kind']): boolean => kind !== 'degree';
+
+/** The colour a kind of label is lettered in: the degrees in the page's ink, like the frame; the hours and the seas in their own; the rest in the names'. */
 export const labelColour = (kind: Label['kind'], style: Style): string => (kind === 'sea' ? style.seaLabels : kind === 'degree' ? style.ink : kind === 'zone' ? style.zoneLabels : style.labels);
 
 /** The colour of a mark: a place of people or a peak in the names' colour, and what is of the plates in theirs. */

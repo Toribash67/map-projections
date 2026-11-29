@@ -260,9 +260,9 @@ function clipToOutline(ctx: CanvasRenderingContext2D, scene: Scene, frame: Frame
   ctx.clip(frame.outline);
 }
 
-/** What a frame works out once and uses in both groups: the outline, where the canvas has paths to keep. Dashes are `dashScale` times as long as on screen. */
 /** A picture of the Earth for a map to lie on, and how large the map's own picture is, which it is drawn to. */
 export type GroundImage = { image: CanvasImageSource; width: number; height: number };
+/** What a frame works out once and uses in both groups: the outline, where the canvas has paths to keep. Dashes are `dashScale` times as long as on screen. */
 type Frame = { t: number; dashScale: number; quick: boolean; outline?: Path2D; ground?: GroundImage };
 
 function drawGroup(ctx: CanvasRenderingContext2D, scene: Scene, behind: boolean, frame: Frame, style: Style, base: DOMMatrix): void {

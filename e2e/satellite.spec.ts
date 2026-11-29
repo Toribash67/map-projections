@@ -285,7 +285,11 @@ test('a picture finer than the Earth\'s says so beside it, and one that is not s
 });
 
 test('with every tile refused the map is drawn in the picture\'s place, says so, and can be saved', async ({ page }) => {
-  await page.route(TILE, (route) => route.abort());
+  let refused = 0;
+  await page.route(TILE, (route) => {
+    refused++;
+    return route.abort();
+  });
   await open(page);
   await pick(page, 'robinson');
   await settle(page);
@@ -298,9 +302,21 @@ test('with every tile refused the map is drawn in the picture\'s place, says so,
   // The choice is as it was made: when the tiles can be had again, so can the picture.
   await expect(side(page).getByRole('radio', { name: 'Satellite', exact: true })).toBeChecked();
   expect((await saved(page)).startsWith('data:image/png')).toBe(true);
-  await page.unroute(TILE);
+  // What does not move the map does not ask for the Earth again: it could not be had a moment ago.
+  const asked = refused;
+  await side(page).getByRole('checkbox', { name: 'Title box', exact: true }).check();
+  await pictured(page);
+  await side(page).getByRole('textbox', { name: 'Title', exact: true }).fill('No Earth');
+  await pictured(page);
   await side(page).getByRole('checkbox', { name: 'Rivers', exact: true }).check();
   await pictured(page);
+  expect(refused).toBe(asked);
+  await expect(noticeLine(page)).toHaveText('The picture of the Earth could not be fetched. The map is drawn in its place.');
+  // Choosing it again does.
+  await page.unroute(TILE);
+  await ground(page, 'Drawn');
+  await expect(noticeLine(page)).toBeHidden();
+  await ground(page, 'Satellite');
   await expect(noticeLine(page)).toBeHidden();
   const sahara = await at(page, SAHARA);
   expect(sahara && sandy(sahara), `Sahara ${sahara}`).toBe(true);
@@ -335,4 +351,213 @@ test('without WebGL 2 the choice cannot be made, and a choice that was kept is d
   expect(await sceneLayers(page)).toContain('land');
   await expect(side(page).getByRole('checkbox', { name: 'Sea depth', exact: true })).toBeEnabled();
   await expect(noticeLine(page)).toBeHidden();
+});
+
+test('a zoomed view has the Earth all over it, and is said to be as coarse as it is there and no coarser', async ({ page }) => {
+  // The mesh was once of the whole globe at the picture's scale, which for a view zoomed in is millions of cells: it ran out, and
+  // the Earth was missing from the picture with nothing said.
+  await open(page);
+  await pick(page, 'albers');
+  await settle(page);
+  await page.evaluate(() => (window as any).__app.zoomBy(32));
+  await openExport(page);
+  await side(page).getByRole('combobox', { name: 'Detail' }).selectOption('110m');
+  await side(page).getByRole('radio', { name: 'Zoomed view', exact: true }).check();
+  await side(page).getByRole('combobox', { name: 'Size' }).selectOption({ label: 'A1 at 300 dpi' });
+  await pictured(page);
+  await ground(page, 'Satellite');
+  const read = await page.evaluate(() => {
+    const canvas: HTMLCanvasElement = (window as any).__export.picture.exported.ground.canvas;
+    const ctx = canvas.getContext('2d')!;
+    let [clear, tried] = [0, 0];
+    const seen = new Set<string>();
+    for (let i = 0; i < 24; i++) {
+      for (let j = 0; j < 16; j++) {
+        const [r, g, b, a] = ctx.getImageData(Math.round(((i + 0.5) * canvas.width) / 24), Math.round(((j + 0.5) * canvas.height) / 16), 1, 1).data;
+        tried++;
+        if (a !== 255) clear++;
+        seen.add(`${r! >> 3},${g! >> 3},${b! >> 3}`);
+      }
+    }
+    return { width: canvas.width, tried, clear, colours: seen.size };
+  });
+  expect(read.width).toBe(9933);
+  expect(read.clear).toBe(0);
+  // And it is a picture of somewhere: not one colour.
+  expect(read.colours).toBeGreaterThan(8);
+  await expect(noticeLine(page)).toBeHidden();
+  // Thirty-two times a map of 1,000 pixels is far finer than the Earth's picture, all over.
+  await expect(softLine(page)).toHaveText(/over all of the map, by more than 20 times at its most stretched\.$/);
+});
+
+test('a picture of several blocks is the Earth in every one of them, with no line where two meet', async ({ page }) => {
+  // At A1 the picture is drawn in blocks of 2,048 pixels: five across and three down.
+  await onSatellite(page, 'robinson');
+  await side(page).getByRole('combobox', { name: 'Size' }).selectOption({ label: 'A1 at 300 dpi' });
+  await pictured(page);
+  const [sahara, pacific, greenland, australia] = [await at(page, SAHARA), await at(page, PACIFIC), await at(page, GREENLAND), await at(page, [134, -24])];
+  expect(sahara && sandy(sahara), `Sahara ${sahara}`).toBe(true);
+  expect(pacific && watery(pacific), `Pacific ${pacific}`).toBe(true);
+  expect(greenland && icy(greenland), `Greenland ${greenland}`).toBe(true);
+  expect(australia && australia[0]! > australia[2]! + 40, `Australia ${australia}`).toBe(true);
+  const seams = await page.evaluate(() => {
+    const canvas: HTMLCanvasElement = (window as any).__export.picture.exported.ground.canvas;
+    const ctx = canvas.getContext('2d')!;
+    // Along each line where two blocks meet, how unlike the pixels either side of it are, beside how unlike two neighbours are a little way off.
+    const jump = (data: Uint8ClampedArray, n: number) => {
+      let sum = 0;
+      for (let i = 0; i < n; i++) for (const k of [0, 1, 2]) sum += Math.abs(data[8 * i + k]! - data[8 * i + 4 + k]!);
+      return sum / n;
+    };
+    const out: { at: number; across: number; beside: number; clear: number }[] = [];
+    for (let x = 2048; x < canvas.width; x += 2048) {
+      const strip = (from: number) => {
+        const rows = ctx.getImageData(from, 1500, 2, 2200).data;
+        let clear = 0;
+        for (let i = 3; i < rows.length; i += 4) if (rows[i] !== 255) clear++;
+        return { jump: jump(rows, 2200), clear };
+      };
+      const [on, off] = [strip(x - 1), strip(x - 40)];
+      out.push({ at: x, across: on.jump, beside: off.jump, clear: on.clear });
+    }
+    return { width: canvas.width, height: canvas.height, out };
+  });
+  expect(seams.width).toBe(9933);
+  expect(seams.out.length).toBe(4);
+  for (const seam of seams.out) {
+    expect(seam.clear, `clear at ${seam.at}`).toBe(0);
+    expect(seam.across, `seam at ${seam.at}: ${seam.across} against ${seam.beside}`).toBeLessThan(2 * seam.beside + 2);
+  }
+});
+
+test('a block drawn from many tiles, of every level, is the Earth all over', async ({ page }) => {
+  // A Mercator of one block, 2,048 pixels: its equator is drawn from the coarse tiles and its poles, which are stretched, from the finest.
+  const tiles = new Set<string>();
+  page.on('request', (request) => {
+    if (TILE.test(new URL(request.url()).pathname)) tiles.add(new URL(request.url()).pathname);
+  });
+  await onSatellite(page, 'mercator');
+  await side(page).getByRole('combobox', { name: 'Size' }).selectOption({ label: 'Custom' });
+  await side(page).getByRole('spinbutton', { name: 'Width in pixels' }).fill('2048');
+  await pictured(page);
+  expect(tiles.size).toBeGreaterThan(40);
+  for (const level of [1, 2, 3]) expect([...tiles].some((path) => path.includes(`/satellite/${level}/`)), `level ${level}`).toBe(true);
+  expect(await page.evaluate(() => (window as any).__export.picture.exported.ground.missed)).toBe(0);
+  const places: [string, Place, (c: number[]) => boolean][] = [
+    ['Sahara', SAHARA, sandy], ['Pacific', PACIFIC, watery], ['Greenland', GREENLAND, icy], ['Antarctica', [60, -80], icy],
+    ['Siberia', [100, 62], (c) => c[1]! >= c[2]!], ['Amazon', [-62, -5], (c) => c[1]! > c[2]!], ['Australia', [134, -24], (c) => c[0]! > c[2]! + 40], ['South Atlantic', [-20, -40], watery],
+  ];
+  for (const [name, place, is] of places) {
+    const c = await at(page, place);
+    expect(c && c[3] === 255 && is(c), `${name} ${c}`).toBe(true);
+  }
+});
+
+/** Keeps every WebGL 2 context the page makes where a test can reach it, and lets the test say that no more can be had. */
+const watchContexts = (page: Page) =>
+  page.addInitScript(() => {
+    const w = window as any;
+    w.__contexts = [];
+    const real = HTMLCanvasElement.prototype.getContext;
+    (HTMLCanvasElement.prototype as any).getContext = function (kind: string, ...rest: unknown[]) {
+      if (kind !== 'webgl2') return (real as any).call(this, kind, ...rest);
+      if (w.__noMore) return null;
+      const made = (real as any).call(this, kind, ...rest);
+      if (made) w.__contexts.push(made);
+      return made;
+    };
+  });
+const loseContexts = (page: Page) => page.evaluate(() => (window as any).__contexts.forEach((gl: WebGL2RenderingContext) => gl.getExtension('WEBGL_lose_context')?.loseContext()));
+
+test('what draws the Earth, taken away, is had again: the next picture is the Earth still', async ({ page }) => {
+  await watchContexts(page);
+  await onSatellite(page, 'robinson');
+  await loseContexts(page);
+  await side(page).getByRole('combobox', { name: 'Size' }).selectOption({ label: '4K' });
+  await pictured(page);
+  await expect(noticeLine(page)).toBeHidden();
+  const sahara = await at(page, SAHARA);
+  expect(sahara && sandy(sahara), `Sahara ${sahara}`).toBe(true);
+});
+
+test('taken away for good, the map is drawn in its place, and says so', async ({ page }) => {
+  await watchContexts(page);
+  await onSatellite(page, 'robinson');
+  await loseContexts(page);
+  await page.evaluate(() => ((window as any).__noMore = true));
+  await side(page).getByRole('combobox', { name: 'Size' }).selectOption({ label: '4K' });
+  await pictured(page);
+  await expect(noticeLine(page)).toHaveText('The picture of the Earth could not be drawn. The map is drawn in its place.');
+  expect(await sceneLayers(page)).toContain('land');
+  expect(await page.evaluate(() => document.querySelector<HTMLElement>('.preview-status')!.hidden)).toBe(true);
+});
+
+test('a picture of the Earth too large for the browser says so in the usual words, and no earlier picture is saved in its name', async ({ page }) => {
+  await onSatellite(page, 'robinson');
+  let downloads = 0;
+  page.on('download', () => downloads++);
+  // No canvas as wide as a print can be drawn on.
+  await page.evaluate(() => {
+    const real = HTMLCanvasElement.prototype.getContext;
+    (HTMLCanvasElement.prototype as any).getContext = function (kind: string, ...rest: unknown[]) {
+      return kind === '2d' && this.width > 9000 ? null : (real as any).call(this, kind, ...rest);
+    };
+  });
+  await side(page).getByRole('combobox', { name: 'Size' }).selectOption({ label: 'A1 at 300 dpi' });
+  await expect(noticeLine(page)).toHaveText('Too large for this browser. Try a smaller size, or SVG.');
+  expect(await page.evaluate(() => (window as any).__export.picture)).toBeNull();
+  await side(page).locator('.export-go').click();
+  await expect(side(page).locator('.export-go')).toHaveText('Export');
+  await page.waitForTimeout(500);
+  expect(downloads).toBe(0);
+  await expect(noticeLine(page)).toHaveText('Too large for this browser. Try a smaller size, or SVG.');
+  // A size it can make is made, and the notice goes.
+  await side(page).getByRole('combobox', { name: 'Size' }).selectOption({ label: '4K' });
+  await pictured(page);
+  await expect(noticeLine(page)).toBeHidden();
+});
+
+test('the Earth\'s picture is let go when the view is closed, and made again when it is opened', async ({ page }) => {
+  await onSatellite(page, 'robinson');
+  expect(await page.evaluate(() => (window as any).__export.picture.exported.ground !== null)).toBe(true);
+  await side(page).getByRole('button', { name: 'Back to the map' }).click();
+  // A picture for print is hundreds of megabytes: the map as it is explored does not carry it about.
+  expect(await page.evaluate(() => (window as any).__export.picture)).toBeNull();
+  await openExport(page);
+  const sahara = await at(page, SAHARA);
+  expect(sahara && sandy(sahara), `Sahara ${sahara}`).toBe(true);
+});
+
+for (const [id, format, centre] of [['goode', 'SVG', undefined], ['globe', 'PNG', { lon: 10, lat: 30, tilt: 0 }]] as const) {
+  test(`${id}: the ${format} that is saved has the Earth in it`, async ({ page }) => {
+    await onSatellite(page, id, centre);
+    await side(page).getByRole('radio', { name: format, exact: true }).check();
+    await pictured(page);
+    const url = await saved(page);
+    const sahara = await page.evaluate(
+      async ([url, place]) => {
+        const image = new Image();
+        image.src = url as string;
+        await image.decode();
+        const canvas = document.createElement('canvas');
+        [canvas.width, canvas.height] = [image.naturalWidth, image.naturalHeight];
+        const ctx = canvas.getContext('2d')!;
+        ctx.drawImage(image, 0, 0);
+        const view = (window as any).__export;
+        const [x, y] = view.project(place);
+        const by = canvas.width / view.picture.exported.size.width;
+        return [...ctx.getImageData(Math.round(x * by), Math.round(y * by), 1, 1).data];
+      },
+      [url, SAHARA] as const,
+    );
+    expect(sandy(sahara), `Sahara ${sahara}`).toBe(true);
+  });
+}
+
+test('a drawing says how large the picture of the Earth in it is', async ({ page }) => {
+  await onSatellite(page, 'robinson');
+  await expect(softLine(page)).toBeHidden();
+  await side(page).getByRole('radio', { name: 'SVG', exact: true }).check();
+  await pictured(page);
+  await expect(softLine(page)).toHaveText(/^In a drawing the Earth is a picture 4,096 pixels across\./);
 });

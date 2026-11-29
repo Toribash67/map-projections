@@ -7,10 +7,12 @@ const MOST = 20;
 /**
  * What the export view says beside a picture that lies on a picture of the Earth, where the Earth's picture is not as fine as the
  * export: over how much of the map it is coarser, and by how much at the worst (see `softness`); and how many of its tiles could
- * not be fetched, where a coarser one was drawn in the place of each. Null where there is nothing to say.
+ * not be fetched, where a coarser one was drawn in the place of each. Of a drawing, which carries the Earth as a picture of a size
+ * of its own, it first says how many pixels `across` that is. Null where there is nothing to say.
  */
-export function softText({ factor, share }: { factor: number; share: number }, missed: number): string | null {
+export function softText({ factor, share }: { factor: number; share: number }, missed: number, across?: number): string | null {
   const said: string[] = [];
+  if (across !== undefined) said.push(`In a drawing the Earth is a picture ${across.toLocaleString('en-GB')} pixels across.`);
   if (factor > SEEN) {
     const percent = Math.max(1, Math.round(share * 100));
     const much = factor > MOST ? `by more than ${MOST} times at its most stretched` : `by up to ${Number(factor.toFixed(1))} times`;
