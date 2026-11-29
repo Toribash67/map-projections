@@ -25,7 +25,8 @@ export function createWorldChooser(app: App, quiet: () => boolean): HTMLElement 
     group.append(label);
     return { id, input };
   });
-  const notice = el('p', 'world-notice');
+  // Not a paragraph: the sidebar has no descriptions, and this is there only when something has gone wrong.
+  const notice = el('div', 'world-notice');
   notice.setAttribute('role', 'alert');
   root.append(group, notice);
 
