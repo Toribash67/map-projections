@@ -6,6 +6,8 @@
 //   sixteen cells to a degree, from the PDS Geosciences Node. Metres above the areoid. Public domain.
 // - The Moon, from the Lunar Orbiter Laser Altimeter of NASA's Lunar Reconnaissance Orbiter: the LOLA gridded data record at sixteen
 //   cells to a degree, from the PDS Geosciences Node. Half metres above a sphere of 1,737.4 km. Public domain.
+// - Mercury, from MESSENGER's heights as the USGS publishes them: the global DEM at 665 metres a cell, a GeoTIFF of whole metres above
+//   a sphere of 2,439.4 km, from the north pole southward and from longitude 0 eastward. Public domain.
 //
 // A world is a grid of heights, a value for each cell of a sheet of longitude and latitude from the north pole southward. For each
 // of its levels all that is higher is traced into polygons, so each band lies within the one before it. They are made twice:
@@ -26,6 +28,7 @@
 // Another world is another row of `RECIPES`, with a description in src/bodies/body.ts, whose levels it is traced at.
 import { readFileSync, statSync } from 'node:fs';
 import { geoArea } from 'd3-geo';
+import { fromFile } from 'geotiff';
 import { BODIES, POINT_LIMIT } from '../src/bodies/body.ts';
 import { kept, write } from './reduce.mjs';
 import { pointsOf, shareAbove, smoothed, traced } from './trace.mjs';
@@ -41,7 +44,8 @@ const SHARE_LIMIT = 0.01;
 /**
  * A world's recipe. `grid` is how many cells its file has, across and down, each value in the middle of its cell; `read` is how a
  * value is read from the file's bytes, and `scale` how many metres one is; `west` is the longitude its first column begins at; and
- * `shrink` is how many cells each way are averaged into one before anything is traced. Each detail has how far the grid is smoothed
+ * `shrink` is how many cells each way are averaged into one before anything is traced. A recipe with `tiff: true` has a GeoTIFF of
+ * metres in place of `grid`, `read` and `scale`: its size and values are read from the file, whole. Each detail has how far the grid is smoothed
  * first, in degrees (the sigma of a Gaussian; a world of craters is too heavy without), then the tolerance of the reduction in
  * degrees and the least area a piece may have in square degrees.
  *
@@ -68,7 +72,22 @@ const RECIPES = {
     coarse: { smooth: 0.8, tolerance: 0.25, least: 2 },
     fine: { smooth: 0.25, tolerance: 0.06, least: 0.05 },
   },
+  mercury: {
+    url: 'https://planetarymaps.usgs.gov/mosaic/Mercury_Messenger_USGS_DEM_Global_665m_v2.tif',
+    tiff: true,
+    west: 0,
+    shrink: 8,
+    coarse: { smooth: 0.8, tolerance: 0.3, least: 2 },
+    fine: { smooth: 0.3, tolerance: 0.08, least: 0.1 },
+  },
 };
+
+/** A GeoTIFF of metres as the recipe of a file of cells has it: its size, and a reader of its values. */
+async function readTiff(file) {
+  const image = await (await fromFile(file)).getImage();
+  const [values] = await image.readRasters();
+  return { grid: [image.getWidth(), image.getHeight()], read: (v, i) => v[i], scale: 1, source: values };
+}
 
 /** A world's file as metres on a sheet that begins at the date line, as the app's does, `shrink` cells each way averaged into one. */
 function gridOf({ grid: [across, down], read, scale, west, shrink }, bytes) {
@@ -95,7 +114,9 @@ if (stray.length > 0) throw new Error(`no recipe for ${stray.join(', ')}`);
 let amiss = false;
 for (const id of asked.length > 0 ? asked : Object.keys(RECIPES)) {
   const recipe = RECIPES[id];
-  const grid = gridOf(recipe, readFileSync(await kept(recipe.url, CACHE)));
+  const file = await kept(recipe.url, CACHE);
+  const { source, ...tiff } = recipe.tiff ? await readTiff(file) : { source: readFileSync(file) };
+  const grid = gridOf({ ...recipe, ...tiff }, source);
   for (const detail of ['coarse', 'fine']) {
     const { smooth, tolerance, least } = recipe[detail];
     const values = smoothed(grid, smooth);

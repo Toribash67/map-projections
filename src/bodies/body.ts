@@ -5,7 +5,7 @@
  * It is a body in code, as `World` is already the Earth's extra data (`src/data/world.ts`). On screen it is a world.
  */
 /** The worlds in the order they are listed in: the one list of them. */
-export const BODY_IDS = ['earth', 'mars', 'moon'] as const;
+export const BODY_IDS = ['earth', 'mars', 'moon', 'mercury'] as const;
 export type BodyId = (typeof BODY_IDS)[number];
 
 export interface Body {
@@ -46,6 +46,18 @@ export const BODIES: Record<BodyId, Body> = {
     // Grey ground from dark seas to pale highlands: the lines are dark greys, which show on the palest and, being darker still, on the lowest.
     lines: { graticule: 'rgba(60, 40, 30, 0.18)', reference: '#5c5a56', standard: '#3b3a37' },
     source: 'NASA LOLA, Lunar Reconnaissance Orbiter',
+  },
+  mercury: {
+    id: 'mercury',
+    name: 'Mercury',
+    radiusKm: 2439.7,
+    tilt: 0.03,
+    // Measured from a sphere of 2,439.4 km, as MESSENGER's grid has it.
+    bands: { levels: [-2500, -1000, 0, 1000, 2000, 3000, 4000], colours: ['#6f655c', '#82776d', '#958a7f', '#a89d91', '#bbb0a4', '#cdc3b8', '#dfd6cc', '#f1ebe3'] },
+    // A warmer and darker grey than the Moon's, so that the two are not taken for one another: the lines are dark browns, which show
+    // on the palest ground and, being darker still, on the lowest.
+    lines: { graticule: 'rgba(40, 28, 20, 0.22)', reference: '#4a4138', standard: '#2e2822' },
+    source: 'NASA MESSENGER, USGS',
   },
 };
 

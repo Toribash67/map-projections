@@ -23,10 +23,13 @@ const KNOWN: Record<Exclude<BodyId, 'earth'>, { top: Point; floor: Point; shares
   mars: { top: [-133.8, 18.65], floor: [70, -42], shares: [[0, 0.75, 0.97], [3, 0.35, 0.5]] },
   // The highlands of the far side, north of Korolev, and the floor of Apollo, in the South Pole-Aitken basin.
   moon: { top: [-158.6, 5.4], floor: [-152, -36], shares: [[0, 0.88, 0.97], [2, 0.42, 0.52]] },
+  // The high ground on the equator near 8° west, and Rachmaninoff, the lowest ground there is.
+  // The second share is of the band that was lost before Task 2: half the world is over 0 m.
+  mercury: { top: [-8, 6], floor: [57.6, 27.6], shares: [[0, 0.85, 0.95], [2, 0.46, 0.58]] },
 };
 
 test('every world has a name, a size and a tilt, and every world but the Earth seven levels, eight colours and lines of its own', () => {
-  expect(BODY_IDS).toEqual(['earth', 'mars', 'moon']);
+  expect(BODY_IDS).toEqual(['earth', 'mars', 'moon', 'mercury']);
   expect(Object.keys(BODIES)).toEqual([...BODY_IDS]);
   expect(BODIES.earth).toMatchObject({ name: 'Earth', radiusKm: 6371, tilt: 23.44, bands: null, lines: null });
   for (const id of BODY_IDS) expect(BODIES[id]).toMatchObject({ id, name: expect.stringMatching(/^[A-Z][a-z]+$/), radiusKm: expect.any(Number), source: expect.stringMatching(/\S/) });
@@ -45,6 +48,9 @@ test('every world has a name, a size and a tilt, and every world but the Earth s
   expect(BODIES.moon).toMatchObject({ name: 'Moon', radiusKm: 1737.4, tilt: 1.54, source: 'NASA LOLA, Lunar Reconnaissance Orbiter' });
   expect(BODIES.moon.bands).toEqual({ levels: [-3000, -1500, -500, 500, 1500, 3000, 5000], colours: ['#8f8d89', '#a3a19d', '#b5b3af', '#c7c5c0', '#d6d4cf', '#e2e0db', '#eeece8', '#faf9f6'] });
   expect(BODIES.moon.lines).toEqual({ graticule: 'rgba(60, 40, 30, 0.18)', reference: '#5c5a56', standard: '#3b3a37' });
+  expect(BODIES.mercury).toMatchObject({ name: 'Mercury', radiusKm: 2439.7, tilt: 0.03, source: 'NASA MESSENGER, USGS' });
+  expect(BODIES.mercury.bands).toEqual({ levels: [-2500, -1000, 0, 1000, 2000, 3000, 4000], colours: ['#6f655c', '#82776d', '#958a7f', '#a89d91', '#bbb0a4', '#cdc3b8', '#dfd6cc', '#f1ebe3'] });
+  expect(BODIES.mercury.lines).toEqual({ graticule: 'rgba(40, 28, 20, 0.22)', reference: '#4a4138', standard: '#2e2822' });
   expect([isBody('mars'), isBody('pluto'), isBody(3)]).toEqual([true, false, false]);
 });
 
@@ -223,6 +229,13 @@ test('the seas of the Moon are low and its north pole is in its lowest two bands
   expect(held([0, 89.5])).toBe(2);
   // A band that crosses the date line is there on both sides of it: the far side's highlands.
   expect([held([179.5, 30]), held([-179.5, 30])]).toEqual([6, 6]);
+});
+
+test('the northern plains of Mercury are under every level, and its north pole with them', async () => {
+  const bands = await loadBands('mercury', 'coarse');
+  const held = (place: Point) => bands.filter((band) => geoContains(band, place)).length;
+  expect([held([-80, 73]), held([0, 89.5])]).toEqual([0, 0]);
+  expect([held([179.5, 30]), held([-179.5, 30])]).toEqual([3, 3]);
 });
 
 describe('in a morph from the globe, each band of Mars is drawn where the band is, and nowhere else', () => {
