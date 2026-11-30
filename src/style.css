@@ -264,13 +264,18 @@ h1 {
   letter-spacing: 0.01em;
 }
 
-/* The choice of world: one of a few, side by side, the one chosen in the accent's wash. */
+/* The choice of world: one of a few, in two rows, three over two, the one chosen in the accent's wash. */
 .world-chooser {
   margin: 0 14px 8px;
 }
 
 .worlds {
-  display: flex;
+  /* Six columns, of which each of the three worlds of the first row has two and each of the two of the second has three, so that
+     both rows fill the width. The hairlines are the gaps, which show the colour of the group behind the worlds. */
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 1px;
+  background: var(--line);
   border: 1px solid var(--line);
   border-radius: 4px;
   overflow: hidden;
@@ -278,15 +283,16 @@ h1 {
 
 .world {
   position: relative;
-  flex: 1;
+  grid-column: span 2;
   padding: 3px 8px;
+  background: var(--panel);
   color: var(--muted);
   text-align: center;
   cursor: pointer;
 }
 
-.world + .world {
-  border-left: 1px solid var(--line);
+.world:nth-child(n + 4) {
+  grid-column: span 3;
 }
 
 /* The radio itself is not seen: the whole of its label is the button. It is still there for a keyboard and a screen reader. */
@@ -299,7 +305,7 @@ h1 {
 }
 
 .world:has(input:checked) {
-  background: var(--accent-wash);
+  background: linear-gradient(var(--accent-wash), var(--accent-wash)), var(--panel);
   color: var(--ink);
   font-weight: 600;
 }

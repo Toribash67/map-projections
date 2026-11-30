@@ -1,8 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { ProjectionState } from '../src/projections/types';
-import { openPaused, pick, state, stop, travel } from './support';
+import { BODIES } from '../src/bodies/body';
+import { coloursOn, near, openPaused, pick, rgb, state, stop, travel, type Rgb } from './support';
 
-type Rgb = [number, number, number];
 /** Mars is rust, lowlands and highlands alike: red over blue by 30 or more. */
 const rust = (c: Rgb) => c[0] - c[2] >= 30;
 /** Space is dark: every channel under 60. No theme's page is, in light mode. */
@@ -63,12 +63,12 @@ const travelling = (page: Page) => app<boolean>(page, 'app.isTravelling');
 const body = (page: Page) => app<string>(page, 'app.body');
 
 /**
- * Has Mars fetched ahead of a trip, so that the trip does not wait for it: on the paused clock a file still comes when it comes.
- * The map is on the Earth again after it.
+ * Has a world (Mars, unless another is named) fetched ahead of a trip, so that the trip does not wait for it: on the paused clock a
+ * file still comes when it comes. The map is on the Earth again after it.
  */
-async function fetched(page: Page) {
-  await page.evaluate(() => (window as any).__app.setBody('mars', { trip: false }));
-  await expect.poll(() => body(page)).toBe('mars');
+async function fetched(page: Page, id = 'mars') {
+  await page.evaluate((id) => (window as any).__app.setBody(id, { trip: false }), id);
+  await expect.poll(() => body(page)).toBe(id);
   await page.evaluate(() => (window as any).__app.setBody('earth', { trip: false }));
   await expect.poll(() => body(page)).toBe('earth');
   await page.clock.runFor(32);
@@ -441,4 +441,49 @@ test('the arrow keys in the choice of world ask for another during a trip, and a
   await page.locator('[data-world="earth"]').click();
   expect(await app(page, '[app.isTravelling, app.body, app.wanted]')).toEqual([false, 'earth', 'earth']);
   await expect(page.locator('[data-world="earth"] input')).toBeChecked();
+});
+
+/** Puts the map on a world with no trip, on the paused clock. */
+async function onWorld(page: Page, id: string) {
+  await page.evaluate((id) => (window as any).__app.setBody(id, { trip: false }), id);
+  await expect.poll(() => body(page)).toBe(id);
+  await page.clock.runFor(32);
+}
+
+// Review Focus 4
+test('from Mars to Venus: it flies from one to the other, and arrives on the same map with nothing of Mars', async ({ page }) => {
+  await onMap(page, 'robinson');
+  await fetched(page, 'venus');
+  await onWorld(page, 'mars');
+  const before = await state(page);
+  await travel(page, 'venus');
+  await page.clock.runFor(FOLD + ACROSS / 2);
+  expect(await worldsInSight(page)).toBe(2);
+  await page.clock.runFor(ACROSS / 2 + UNFOLD + 50);
+  expect(await app(page, '[app.isTravelling, app.body, app.wanted]')).toEqual([false, 'venus', 'venus']);
+  expect(await state(page)).toEqual(before);
+  // A little off the middle of the map, which is where the graticule's equator crosses its meridian: the ground there is one of Venus's colours, and none of Mars's is anywhere on it.
+  const { width, height } = await app<{ width: number; height: number }>(page, 'app.viewport');
+  const pixel = await mapPixel(page, width / 2 + 6, height / 2 + 6);
+  expect(BODIES.venus.bands!.colours.some((colour) => near(pixel, rgb(colour)))).toBe(true);
+  expect((await coloursOn(page)).filter((colour) => BODIES.mars.bands!.colours.includes(colour))).toEqual([]);
+});
+
+// Review Focus 5
+test('three more worlds asked for one after another by an arrow key: each press ends the trip under way on its world, and the map ends on the last', async ({ page }) => {
+  await onMap(page, 'robinson');
+  for (const id of ['moon', 'venus', 'mercury']) await fetched(page, id);
+  const before = await state(page);
+  await travel(page, 'mars');
+  await page.clock.runFor(200);
+  // As one press does now: the trip under way ends on the world it was going to, and the next begins from there.
+  for (const [shown, wanted] of [['mars', 'moon'], ['moon', 'venus'], ['venus', 'mercury']]) {
+    await page.keyboard.press('ArrowRight');
+    expect(await app(page, '[app.isTravelling, app.body, app.wanted]')).toEqual([true, shown, wanted]);
+    await page.clock.runFor(100);
+  }
+  await page.clock.runFor(FOLD + ACROSS + UNFOLD + 50);
+  expect(await app(page, '[app.isTravelling, app.body, app.wanted, app.bodyNotice]')).toEqual([false, 'mercury', 'mercury', null]);
+  await expect(page.locator('[data-world="mercury"] input')).toBeChecked();
+  expect(await state(page)).toEqual(before);
 });

@@ -67,3 +67,20 @@ export const world = async (page: Page, id: string) => {
 
 /** Chooses a world by its radio, as a visitor does, and does not wait for it: with motion allowed, that is the start of a trip. */
 export const travel = (page: Page, id: string) => page.locator(`[data-world="${id}"] input`).check();
+
+export type Rgb = [number, number, number];
+export const rgb = (colour: string): Rgb => [1, 3, 5].map((i) => parseInt(colour.slice(i, i + 2), 16)) as Rgb;
+export const near = (a: readonly number[], b: readonly number[], tolerance = 3) => b.every((v, i) => Math.abs(a[i]! - v) <= tolerance);
+
+/** Every colour that a fair share of the map is painted in, as '#rrggbb'. */
+export const coloursOn = (page: Page): Promise<string[]> =>
+  page.evaluate(() => {
+    const canvas = document.querySelector<HTMLCanvasElement>('#map')!;
+    const { data } = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height);
+    const counts = new Map<number, number>();
+    for (let i = 0; i < data.length; i += 4) {
+      const key = (data[i]! << 16) | (data[i + 1]! << 8) | data[i + 2]!;
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    return [...counts].filter(([, count]) => count >= 40).map(([key]) => `#${key.toString(16).padStart(6, '0')}`);
+  });

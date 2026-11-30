@@ -4,14 +4,12 @@ import { compile } from '../src/projections/compile';
 import type { LonLat, ProjectionState } from '../src/projections/types';
 import { mapStyle } from '../src/render/style';
 import { projectPoint, type ScreenTransform } from '../src/screen/screen';
-import { open, openExport, pick, pictured, settle, world } from './support';
+import { coloursOn, near, open, openExport, pick, pictured, rgb, settle, world } from './support';
 
 // The tests run in light mode, as the browser is told to, unless one says otherwise.
 const LIGHT_STYLE = mapStyle('light');
 
 type Rgb = [number, number, number];
-const rgb = (colour: string): Rgb => [1, 3, 5].map((i) => parseInt(colour.slice(i, i + 2), 16)) as Rgb;
-const near = (a: readonly number[], b: readonly number[], tolerance = 3) => b.every((v, i) => Math.abs(a[i]! - v) <= tolerance);
 /** Mars is rust, lowlands and highlands alike: red over blue by 30 or more. Nothing of the Earth's light map is. */
 const rust = (c: Rgb) => c[0] - c[2] >= 30;
 
@@ -28,19 +26,6 @@ const mapPixel = (page: Page, x: number, y: number): Promise<Rgb> =>
     },
     [x, y],
   );
-
-/** Every colour that a fair share of the map is painted in, as '#rrggbb'. */
-const coloursOn = (page: Page): Promise<string[]> =>
-  page.evaluate(() => {
-    const canvas = document.querySelector<HTMLCanvasElement>('#map')!;
-    const { data } = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height);
-    const counts = new Map<number, number>();
-    for (let i = 0; i < data.length; i += 4) {
-      const key = (data[i]! << 16) | (data[i + 1]! << 8) | data[i + 2]!;
-      counts.set(key, (counts.get(key) ?? 0) + 1);
-    }
-    return [...counts].filter(([, count]) => count >= 40).map(([key]) => `#${key.toString(16).padStart(6, '0')}`);
-  });
 
 const frames = (page: Page, count = 2) =>
   page.evaluate((count) => new Promise<void>((done) => { const next = (left: number): void => (left <= 0 ? done() : void requestAnimationFrame(() => next(left - 1))); next(count); }), count);
@@ -286,6 +271,39 @@ test('the world is chosen beside the projections, and the choice is kept up with
   // And follows a change made some other way.
   await world(page, 'earth');
   await expect(worlds(page).getByRole('radio', { name: 'Earth' })).toBeChecked();
+});
+
+// The second is the narrow layout, as e2e/layout.spec.ts has it: the sidebar under the map, as wide as the window.
+for (const width of [1260, 400]) {
+  test(`at ${width} px the choice is of five worlds in two rows, three over two, with no name cut short`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await open(page);
+    await expect(worlds(page).getByRole('radio')).toHaveCount(5);
+    const cells = await page.locator('.world').evaluateAll((els) => els.map((el) => { const box = el.getBoundingClientRect(); return { name: el.textContent, top: Math.round(box.top), left: box.left, right: box.right, cut: el.scrollWidth > el.clientWidth }; }));
+    expect(cells.map((cell) => cell.name)).toEqual(['Earth', 'Mars', 'Moon', 'Venus', 'Mercury']);
+    expect(cells.filter((cell) => cell.cut)).toEqual([]);
+    const rows = [...new Set(cells.map((cell) => cell.top))];
+    expect(rows.map((top) => cells.filter((cell) => cell.top === top).length)).toEqual([3, 2]);
+    // Each row fills the choice from side to side, and the choice is within its panel.
+    const group = (await worlds(page).boundingBox())!;
+    for (const top of rows) {
+      const row = cells.filter((cell) => cell.top === top);
+      expect(Math.abs(row[0]!.left - group.x)).toBeLessThanOrEqual(2);
+      expect(Math.abs(row.at(-1)!.right - (group.x + group.width))).toBeLessThanOrEqual(2);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  });
+}
+
+test('an arrow key goes through the five worlds and round to the first', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await open(page);
+  await worlds(page).getByRole('radio', { name: 'Earth' }).focus();
+  for (const id of ['mars', 'moon', 'venus', 'mercury', 'earth']) {
+    await page.keyboard.press('ArrowRight');
+    await page.waitForFunction((id) => (window as any).__app.body === id, id);
+    await expect(page.locator(`[data-world="${id}"] input`)).toBeChecked();
+  }
 });
 
 test('on Mars the Layers panel has Height and what the sphere has, and none of the Earth\'s', async ({ page }) => {
