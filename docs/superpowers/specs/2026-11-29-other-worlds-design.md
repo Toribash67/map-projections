@@ -2,8 +2,8 @@
 
 Builds on `2026-11-06-map-projections-design.md`, `2026-11-16-world-layers-design.md` and
 `2026-11-29-satellite-export-design.md`. Where they disagree, this one wins. Status: part
-one (a choice of world, Mars, and the trip) built on 2026-11-30; parts two and three not
-yet. What building it changed is at the end.
+one (a choice of world, Mars, and the trip) and part two (the Moon, Venus and Mercury)
+built on 2026-11-30; part three not yet. What building it changed is at the end.
 
 Source of the request: the owner, on 2026-11-29: "Since we've added earth satellite, could
 we add other worlds? like the moon, mars, venus, and other bodies in the solar system?";
@@ -367,3 +367,79 @@ Part one, built on 2026-11-30 from `docs/superpowers/plans/2026-11-29-other-worl
   had was let go as it folded, and is not put back.
 - **A world that does not come** when the visit began on it: the map goes to the Earth,
   and says so. The spec spoke only of a world asked for from another.
+
+Part two, built on 2026-11-30: the Moon, Venus and Mercury, by the recipe of part one.
+
+- **The files, as made.** No recipe was tuned: each file came under its limits at the plan's
+  first numbers. Mars's files are unchanged by a byte.
+
+  | World | | Cells averaged | Smoothed over | Tolerance | Least area | Points | Size |
+  | --- | --- | --- | --- | --- | --- | --- | --- |
+  | Moon | coarse | 2 each way | 0.8 | 0.25 | 2 | 12,756 | 217 kB |
+  | | fine | 2 each way | 0.25 | 0.06 | 0.05 | 98,619 | 1,673 kB |
+  | Venus | coarse | 2 each way | 0.5 | 0.3 | 2 | 13,268 | 222 kB |
+  | | fine | 2 each way | 0.2 | 0.08 | 0.1 | 76,863 | 1,289 kB |
+  | Mercury | coarse | 8 each way | 0.8 | 0.3 | 2 | 13,711 | 234 kB |
+  | | fine | 8 each way | 0.3 | 0.08 | 0.1 | 85,021 | 1,446 kB |
+
+  The Moon is smoothed so that its craters do not weigh the bands down, as the trial's was.
+- **The levels of Venus and Mercury** were chosen from each world's measured spread of
+  heights, so that each band has a fair share of it, not from the Earth's or Mars's. The
+  share of the world over each level is 89, 68, 49, 33, 18, 6 and 2% for Venus, and 89, 70,
+  52, 34, 20, 10 and 4% for Mercury. Venus's levels are close together because Venus is
+  flat: four fifths of it lies within a kilometre of its mean.
+- **The colours.** Mercury's grey is warmer and darker than the Moon's, so that the two are
+  not taken for one another. Venus is pale gold to dark brown, and its highest band is near
+  white, as Mars's is. The lines on each are dark tones of its ground, chosen so that they
+  show on its palest and its lowest or highest-but-one band: the Moon's reference circles
+  are `#5c5a56` and its standard lines `#3b3a37`; Venus's are `#8a5a1e` and `#5e3a12`;
+  Mercury's are `#4a4138` and `#2e2822`. The Moon's graticule is the brown the trial drew on
+  both worlds, and Mercury's is a little darker. None of them was changed after a look.
+- **Venus has holes, and two grids are used where the spec's table named one.** The USGS
+  grid is Magellan's alone, and 2.6% of the sphere has no measurement: both poles above
+  about 85 degrees, three wedges in the south up to 15 degrees wide, and slivers elsewhere.
+  A missing cell takes its height from NASA's one-degree grid (PDS Geosciences, volume
+  `MGN-V-RSS-5`, `topo/topogrd.dat`), which has the same heights with what Magellan did not
+  measure filled from Pioneer Venus and Venera. It is read between the four cells round the
+  missing cell's middle, on the full grid before any averaging. The two grids are measured
+  from spheres 848 m apart (6,051.848 km and 6,051 km). The one-degree grid's label gives
+  its first longitude as 240, but laid over the USGS grid it fits best (a correlation of
+  0.98) with its first column centred on 239.5 east, and that is how it is read. Where the
+  wedges were, no seam shows. **Right at the poles the coarser grid shows through**: a faint
+  star of radial streaks about five degrees across at the north pole, and faint rings at the
+  south. This is left for the owner to look at. The cure would be to smooth by distance and
+  not by degrees of longitude near a pole, which would change the Moon's and Mercury's files
+  too.
+- **The reference circles** are the equator alone where the tilt is under three degrees, not
+  under one. The spec said "under a degree (the Moon, Venus, Mercury)", which is so of
+  Mercury only (0.03): the Moon's axis is 1.54 degrees from upright, and Venus's is 2.64
+  (177.36, upside down). What the spec wanted is kept, and its number is not.
+- **The tracing lays the grid out over as many sheets as a shape needs.** It was laid out
+  twice, side by side, on the reckoning that a shape the side cuts is whole in the middle.
+  Mercury's ground over 0 m, smoothed, has a piece that runs through 506 degrees of
+  longitude without closing on itself. It was whole nowhere in two sheets, and was dropped
+  without a word: that band came to 1.4% of the sphere where its grid has 52%. Now a sheet
+  is added whenever a shape cut by the west side reaches the last sheet, or a line across the
+  sheets is not a ring round a pole, and past eight sheets the script throws.
+- **A shape whose west edge is on the date line is traced.** This was found while building.
+  A shape whose westernmost column is the first, and that is not in the last, was dropped
+  from every sheet: its western copy was taken as cut by the side, and its twin a sheet on
+  was not counted as beginning in the western sheet. Mars had none, and the new worlds would
+  each have lost a shape or two.
+- **No band is written that is not the share of the sphere its grid has.** Each traced band
+  is held against its smoothed grid's own share over that level, to within a hundredth of the
+  sphere, or the script ends amiss. This is what would have caught the lost piece of
+  Mercury. The most a sound band differs by is 0.006 (Mars's coarse band over 500 m).
+- **The tracing is in a file of its own**, `scripts/trace.mjs`, typed by `scripts/trace.d.mts`
+  and tested by `tests/trace.test.ts`; `scripts/bodies.mjs` keeps what a world is made from.
+- **A world is a description, a recipe and its files, and nothing else.** The list of worlds
+  is `BODY_IDS` alone; the files are found (`import.meta.glob`) and not listed; the script
+  takes the levels and the limit of points from `src/bodies/body.ts`; and `npm run bodies --
+  moon` makes one world. A recipe may be a GeoTIFF (`tiff: true`), and may have `missing` and
+  `fill`.
+- **The choice of world is two rows, three over two**: Earth, Mars and the Moon, then Venus
+  and Mercury. A row of five does not fit a sidebar 260 px wide, and part one's row of two
+  was a row of two only for two worlds. It is still one group of radios, in the order of the
+  list.
+- **The looks.** Standard lines are not offered on Robinson, so the pictures with both lines
+  were taken on Behrmann. No line colour and no recipe was changed after any look.
