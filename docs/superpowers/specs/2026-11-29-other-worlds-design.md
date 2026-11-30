@@ -346,9 +346,10 @@ Part one, built on 2026-11-30 from `docs/superpowers/plans/2026-11-29-other-worl
   flight, and to the globe the page is light at once on arrival: there is no morph for it
   to darken or lighten over.
 - **A press that ends the trip does nothing else**: the rest of the click, or the key, does
-  not reach what it was made on. A key held from before the trip, as the arrow that chose
-  the world may be, does not end it. So a second world cannot be asked for by a click while
-  a trip is under way: the click ends the trip, on the world it was going to.
+  not reach what it was made on. A key held from before the trip does not end it. The one
+  thing a press still reaches is the choice of world: another world chosen there, by a
+  click or an arrow key, ends the trip under way and is asked for from where that leaves
+  the map, and a press on the world being travelled to ends the trip there.
 - **A trip ended before the world has come** leaves the old world's map whole: the zoom it
   had was let go as it folded, and is not put back.
 - **A world that does not come** when the visit began on it: the map goes to the Earth,

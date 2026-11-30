@@ -389,3 +389,56 @@ test('the window made smaller half way across: the worlds are round still, and t
   // And as wide as the new window lets it be.
   expect(outline.maxX - outline.minX).toBeGreaterThan(0.9 * outline.width);
 });
+
+// From the review of the whole branch: the choice of world is how another is asked for, and it is not out of reach during a trip.
+test('another world chosen by its radio during a trip is asked for: the trip under way ends, and the new one begins from there', async ({ page }) => {
+  await onMap(page, 'robinson');
+  const before = await state(page);
+  await travel(page, 'mars');
+  await page.clock.runFor(300);
+  await travel(page, 'earth');
+  // Mars has come, so the trip under way ended on Mars, and the Earth is travelled to from there.
+  expect(await app(page, '[app.isTravelling, app.body, app.wanted]')).toEqual([true, 'mars', 'earth']);
+  await expect(page.locator('[data-world="earth"] input')).toBeChecked();
+  await page.clock.runFor(FOLD + ACROSS + UNFOLD + 50);
+  expect(await app(page, '[app.isTravelling, app.body, app.wanted]')).toEqual([false, 'earth', 'earth']);
+  expect(await state(page)).toEqual(before);
+  await expect(page.locator('[data-world="earth"] input')).toBeChecked();
+});
+
+test('the Earth chosen again by its radio before Mars has come: the map and the choice are the Earth\'s, and stay so', async ({ page }) => {
+  let release = () => {};
+  const held = new Promise<void>((done) => (release = done));
+  await page.route(/bodies\/mars/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await openPaused(page);
+  await pick(page, 'robinson');
+  await page.clock.runFor(1500);
+  await travel(page, 'mars');
+  await page.clock.runFor(200);
+  await travel(page, 'earth');
+  expect(await app(page, '[app.isTravelling, app.body, app.wanted]')).toEqual([false, 'earth', 'earth']);
+  await expect(page.locator('[data-world="earth"] input')).toBeChecked();
+  const done = page.waitForResponse(/bodies\/mars/);
+  release();
+  await done;
+  await page.clock.runFor(200);
+  expect(await app(page, '[app.isTravelling, app.body, app.wanted]')).toEqual([false, 'earth', 'earth']);
+  await expect(page.locator('[data-world="earth"] input')).toBeChecked();
+});
+
+test('the arrow keys in the choice of world ask for another during a trip, and a press on the world travelled to ends the trip there', async ({ page }) => {
+  await onMap(page, 'robinson');
+  await travel(page, 'mars');
+  await page.clock.runFor(300);
+  // The radio that was pressed has the keys: an arrow chooses the other world, as it does at any other time.
+  await page.keyboard.press('ArrowLeft');
+  expect(await app(page, '[app.isTravelling, app.body, app.wanted]')).toEqual([true, 'mars', 'earth']);
+  await page.clock.runFor(300);
+  // A press on the world that is being travelled to is a press like any other: the trip ends at once, there.
+  await page.locator('[data-world="earth"]').click();
+  expect(await app(page, '[app.isTravelling, app.body, app.wanted]')).toEqual([false, 'earth', 'earth']);
+  await expect(page.locator('[data-world="earth"] input')).toBeChecked();
+});
