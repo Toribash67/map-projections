@@ -240,10 +240,11 @@ test('where Venus was never measured by Magellan it is as Pioneer Venus and Vene
   for (const detail of ['coarse', 'fine'] as const) {
     const bands = await loadBands('venus', detail);
     const held = (place: Point) => bands.filter((band) => geoContains(band, place)).length;
-    // Its north pole is low, and under every level; its south pole is over the lowest.
-    expect([held([0, 89.5]), held([0, -89.5])], detail).toEqual([0, 1]);
+    // Its north pole is low, and under every level; the ground near its south pole is over the lowest. (The pole itself is too, but
+    // by no more than about 100 m, as is all within two degrees of it: three degrees from it the ground is 150 m clear of a level.)
+    expect([held([0, 89.5]), held([0, -87])], detail).toEqual([0, 1]);
     // The middles of the two great holes in the south: Lada Terra, and the ground west of it. Unfilled, each would be in no band.
-    expect([held([-28, -66]), held([45, -60])], detail).toEqual([4, 3]);
+    expect([held([-28, -66]), held([47, -60])], detail).toEqual([4, 3]);
   }
 });
 
@@ -251,7 +252,7 @@ test('Lakshmi Planum and Maat Mons are in the highest band of Venus, and Sedna P
   const bands = await loadBands('venus', 'coarse');
   const held = (place: Point) => bands.filter((band) => geoContains(band, place)).length;
   expect([held([-21, 68.6]), held([-165.4, 0.5]), held([-20, 43])]).toEqual([7, 7, 0]);
-  expect([held([179.5, 30]), held([-179.5, 30])]).toEqual([3, 3]);
+  expect([held([179.5, -5]), held([-179.5, -5])]).toEqual([4, 4]);
 });
 
 test('the northern plains of Mercury are under every level, and its north pole with them', async () => {

@@ -1,6 +1,6 @@
 import { geoArea } from 'd3-geo';
 import { expect, test } from 'vitest';
-import { shareAbove, traced } from '../scripts/trace.mjs';
+import { shareAbove, smoothed, traced } from '../scripts/trace.mjs';
 
 /** A grid that is 1 on a strip twelve degrees wide which starts at `start`° east and 40° south, and climbs as it runs east through `run`° of longitude, to 40° north; and 0 elsewhere. */
 function spiral(start: number, run: number): Float32Array {
@@ -138,4 +138,49 @@ test('a cap over a pole and a belt round the equator are traced as they were', (
   const cap = new Float32Array(360 * 180).map((_, i) => (i < 360 * 30 ? 1 : 0));
   const belt = new Float32Array(360 * 180).map((_, i) => (i >= 360 * 80 && i < 360 * 100 ? 1 : 0));
   for (const values of [cap, belt]) expect(share(traced(values, 360, 180, 0.5, 0.01, 0.01).band)).toBeCloseTo(shareAbove(values, 360, 180, 0.5), 2);
+});
+
+/** A one-degree grid that is 0 but for one cell of 1000 m in the given row, in column 180. */
+function bump(row: number): Float32Array {
+  const metres = new Float32Array(360 * 180);
+  metres[row * 360 + 180] = 1000;
+  return metres;
+}
+/** How far from its middle (degrees) a smoothed bump is half as high as at its highest, along its row and down its column. */
+function halfWidths(metres: Float32Array, row: number) {
+  const peak = metres[row * 360 + 180]!;
+  let [along, down] = [0, 0];
+  for (let x = 0; x < 360; x++) if (metres[row * 360 + x]! >= peak / 2) along++;
+  for (let y = 0; y < 180; y++) if (metres[y * 360 + 180]! >= peak / 2) down++;
+  return { along: along / 2, down: down / 2 };
+}
+
+// A degree of longitude is the cosine of the latitude of a degree on the ground: a crater near a pole is smoothed as far across the
+// meridians as along them, and not drawn out into a spoke.
+test.each([
+  ['on the equator', 89],
+  ['at 80 degrees north', 10],
+])('a bump %s is smoothed as far east to west on the ground as north to south', (_, row) => {
+  for (const degrees of [1, 2]) {
+    const { along, down } = halfWidths(smoothed({ metres: bump(row), width: 360, height: 180 }, degrees), row);
+    const cos = Math.cos(((89.5 - row) * Math.PI) / 180);
+    expect(Math.abs(along * cos - down)).toBeLessThanOrEqual(1);
+  }
+});
+
+test('a grid that is the same all along each row is smoothed down its columns only', () => {
+  const metres = new Float32Array(360 * 180).map((_, i) => (Math.floor(i / 360) % 20 < 10 ? 1000 : 0));
+  const out = smoothed({ metres, width: 360, height: 180 }, 2);
+  // A Gaussian of two cells down each column, held at the poles.
+  const weights = Array.from({ length: 13 }, (_, k) => Math.exp(-((k - 6) ** 2) / 8));
+  const total = weights.reduce((a, b) => a + b, 0);
+  for (let y = 0; y < 180; y++) {
+    const column = weights.reduce((sum, w, k) => sum + w * metres[Math.max(0, Math.min(179, y + k - 6)) * 360]!, 0) / total;
+    for (let x = 0; x < 360; x++) expect(out[y * 360 + x]).toBeCloseTo(column, 2);
+  }
+});
+
+test('a grid smoothed by nothing is as it was', () => {
+  const metres = bump(10);
+  expect(smoothed({ metres, width: 360, height: 180 }, 0)).toBe(metres);
 });

@@ -257,21 +257,38 @@ export function traced(values, width, height, level, tolerance, least) {
   return { band: { type: 'MultiPolygon', coordinates }, crossed };
 }
 
-/** A grid smoothed by a Gaussian whose sigma is `degrees`: along each row, which goes round from its east edge to its west, then down each column, which stops at the poles. */
+/** A Gaussian's weights, out to three sigmas each side, and their sum. */
+function gaussian(sigma) {
+  const reach = Math.ceil(3 * sigma);
+  const weights = Array.from({ length: 2 * reach + 1 }, (_, k) => Math.exp(-((k - reach) ** 2) / (2 * sigma * sigma)));
+  return { reach, weights, total: weights.reduce((a, b) => a + b, 0) };
+}
+
+/**
+ * A grid smoothed by a Gaussian whose sigma is `degrees` of arc on the ground: along each row, which goes round from its east edge
+ * to its west, then down each column, which stops at the poles. A degree of longitude is the cosine of its latitude of a degree on
+ * the ground, so along a row the sigma is that many more cells: else, near a pole, the grid would be smoothed down the meridians and
+ * hardly across them, and every crater drawn out into a spoke. A row whose Gaussian would reach half way round it is its mean.
+ */
 export function smoothed({ metres, width, height }, degrees) {
   if (degrees <= 0) return metres;
   const sigma = (degrees * width) / 360;
-  const reach = Math.ceil(3 * sigma);
-  const weights = Array.from({ length: 2 * reach + 1 }, (_, k) => Math.exp(-((k - reach) ** 2) / (2 * sigma * sigma)));
-  const total = weights.reduce((a, b) => a + b, 0);
   const along = new Float32Array(metres.length);
   for (let y = 0; y < height; y++) {
+    const { reach, weights, total } = gaussian(sigma / Math.cos(((90 - ((y + 0.5) * 180) / height) * Math.PI) / 180));
+    if (2 * reach >= width) {
+      let sum = 0;
+      for (let x = 0; x < width; x++) sum += metres[y * width + x];
+      along.fill(sum / width, y * width, (y + 1) * width);
+      continue;
+    }
     for (let x = 0; x < width; x++) {
       let sum = 0;
       for (let k = -reach; k <= reach; k++) sum += weights[k + reach] * metres[y * width + ((((x + k) % width) + width) % width)];
       along[y * width + x] = sum / total;
     }
   }
+  const { reach, weights, total } = gaussian(sigma);
   const out = new Float32Array(metres.length);
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {

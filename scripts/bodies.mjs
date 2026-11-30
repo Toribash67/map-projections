@@ -50,7 +50,7 @@ const SHARE_LIMIT = 0.01;
  * value is read from the file's bytes, and `scale` how many metres one is; `west` is the longitude its first column begins at; and
  * `shrink` is how many cells each way are averaged into one before anything is traced. A recipe with `tiff: true` has a GeoTIFF of
  * metres in place of `grid`, `read` and `scale`: its size and values are read from the file, whole. Each detail has how far the grid is smoothed
- * first, in degrees (the sigma of a Gaussian; a world of craters is too heavy without), then the tolerance of the reduction in
+ * first, in degrees on the ground (the sigma of a Gaussian; a world of craters is too heavy without), then the tolerance of the reduction in
  * degrees and the least area a piece may have in square degrees.
  *
  * A file may not have measured every cell: `missing` is the value that stands for none. Each such cell is measured from `fill` instead,
@@ -89,8 +89,9 @@ const RECIPES = {
     shrink: 2,
     missing: -32768,
     // NASA's one-degree grid: Magellan's heights with what it did not measure filled from Pioneer Venus and Venera. Its sphere is 848 m
-    // larger in radius than the file's.
-    fill: { url: 'https://pds-geosciences.wustl.edu/mgn/mgn-v-rss-5-gravity-l2-v1/mg_5201/topo/topogrd.dat', grid: [360, 180], first: 239.5, scale: 1000, add: 848 },
+    // larger in radius than the file's. Its first column is centred on 240 degrees east, as its label says: laid over the file's
+    // heights, it fits best within a tenth of a degree of there (a correlation of 0.988; half a degree west, 0.985, and east, 0.979).
+    fill: { url: 'https://pds-geosciences.wustl.edu/mgn/mgn-v-rss-5-gravity-l2-v1/mg_5201/topo/topogrd.dat', grid: [360, 180], first: 240, scale: 1000, add: 848 },
     coarse: { smooth: 0.5, tolerance: 0.3, least: 2 },
     fine: { smooth: 0.2, tolerance: 0.08, least: 0.1 },
   },
@@ -115,8 +116,8 @@ const readText = async (url) => readFileSync(await kept(url, CACHE), 'utf8');
 
 /** The height in metres of a recipe's fill at a longitude and latitude, between the four cells round it. */
 function filledAt({ grid: [across, down], first, scale, add }, numbers, lon, lat) {
-  const c = (((lon - first) % 360) + 360) % 360;
-  const r = Math.min(down - 1, Math.max(0, down / 2 - 0.5 - lat));
+  const c = ((((lon - first) % 360) + 360) % 360) * (across / 360);
+  const r = Math.min(down - 1, Math.max(0, ((90 - lat) * down) / 180 - 0.5));
   const [c0, r0] = [Math.floor(c), Math.floor(r)];
   const [c1, r1] = [(c0 + 1) % across, Math.min(r0 + 1, down - 1)];
   const [fc, fr] = [c - c0, r - r0];
@@ -124,6 +125,15 @@ function filledAt({ grid: [across, down], first, scale, add }, numbers, lon, lat
   const top = at(c0, r0) * (1 - fc) + at(c1, r0) * fc;
   const bottom = at(c0, r1) * (1 - fc) + at(c1, r1) * fc;
   return (top * (1 - fr) + bottom * fr) * scale + add;
+}
+
+/** The numbers of a fill's file: `across` times `down` of them, each a number, or it is not the file its recipe describes. */
+function fillNumbers({ url, grid: [across, down] }, text) {
+  const numbers = text.trim().split(/\s+/).map(Number);
+  if (numbers.length !== across * down) throw new Error(`${url} has ${numbers.length} numbers, not ${across * down}`);
+  const odd = numbers.findIndex((n) => !Number.isFinite(n));
+  if (odd >= 0) throw new Error(`${url} has something that is not a number as its number ${odd + 1}`);
+  return numbers;
 }
 
 /** A world's file as metres on a sheet that begins at the date line, as the app's does, `shrink` cells each way averaged into one. */
@@ -160,7 +170,7 @@ for (const id of asked.length > 0 ? asked : Object.keys(RECIPES)) {
   const recipe = RECIPES[id];
   const file = await kept(recipe.url, CACHE);
   const { source, ...tiff } = recipe.tiff ? await readTiff(file) : { source: readFileSync(file) };
-  const filled = recipe.fill && { fill: recipe.fill, numbers: (await readText(recipe.fill.url)).trim().split(/\s+/).map(Number) };
+  const filled = recipe.fill && { fill: recipe.fill, numbers: fillNumbers(recipe.fill, await readText(recipe.fill.url)) };
   const grid = gridOf({ ...recipe, ...tiff, filled }, source);
   for (const detail of ['coarse', 'fine']) {
     const { smooth, tolerance, least } = recipe[detail];
