@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { BODIES, BODY_IDS } from '../src/bodies/body';
-import { across, ACROSS, darkAt, drifted, GAP, pathOf, placed, sighted, SPACE, STARS } from '../src/trip/flight';
+import { across, ACROSS, DRIFT, DUSK, GAP, pathOf, placed, sighted, SPACE, STARS, viewAt } from '../src/trip/flight';
 
 // The worlds' true radii in the order of the row, and a window 1000 wide with a globe of radius 200 at rest in its middle.
 const RADII = BODY_IDS.map((id) => BODIES[id].radiusKm);
@@ -65,9 +65,6 @@ test('a flight has in sight the two worlds it is between and those it passes, an
   const [out, back] = [path('earth', 'mars'), path('mars', 'earth')];
   expect(across(out, 1).x).toBeGreaterThan(across(out, 0).x);
   expect(across(back, 1).x).toBeLessThan(across(back, 0).x);
-  // The stars go the way the worlds seem to: against the flight.
-  expect([across(out, 1).drift, across(back, 1).drift, across(out, 0).drift]).toEqual([0.4, -0.4, 0]);
-  expect([drifted(of('earth'), of('mars')), drifted(of('mars'), of('earth'))]).toEqual([0.4, -0.4]);
 });
 
 test('the view only moves on, and pulls back before it closes in', () => {
@@ -91,12 +88,56 @@ test('in a window so wide that a neighbour would be in the picture at rest, the 
   }
 });
 
-test('the page is light for the first half of a fold and dark at its end, and the stars are the same every time', () => {
-  expect([darkAt(0), darkAt(0.5), darkAt(0.75), darkAt(1)]).toEqual([0, 0, 0.5, 1]);
+test('a flight that is left part of the way for another world goes on from where the view is, moving as it was', () => {
+  const first = path('earth', 'mars');
+  for (const u of [0.1, 0.3, 0.5, 0.8]) {
+    const view = viewAt(first, u);
+    for (const to of ['mercury', 'venus', 'moon'] as const) {
+      const next = pathOf(RADII, view, of(to), WIDTH, REST);
+      // Where it was, and as large.
+      const [was, is] = [across(first, u), across(next, 0)];
+      expect(is.x).toBeCloseTo(was.x, 9);
+      expect(is.scale).toBeCloseTo(was.scale, 9);
+      // And moving as it was, along the row and in size, to within a hundredth.
+      const moving = viewAt(next, 0);
+      expect(Math.abs(moving.vx - view.vx)).toBeLessThan(0.01 * (1 + Math.abs(view.vx)));
+      expect(Math.abs(moving.vsize - view.vsize)).toBeLessThan(0.01 * (1 + Math.abs(view.vsize)));
+      // It ends on the world it was turned to, at rest.
+      const arrived = placed(next, of(to), 1, REST);
+      expect([arrived.x, arrived.y, arrived.r].map(round)).toEqual([500, 300, 200]);
+      expect(next.pull).toBeGreaterThanOrEqual(1);
+    }
+  }
+});
+
+test('a view that is held still sets off still, and a shorter flight from it moves as fast at first', () => {
+  const first = path('earth', 'mars');
+  expect(viewAt(first, 0.4, 0)).toMatchObject({ vx: 0, vsize: 0 });
+  const [whole, half] = [viewAt(first, 0.4), viewAt(first, 0.4, 0.5)];
+  expect(half.vx).toBeCloseTo(whole.vx / 2, 9);
+  expect(half.vsize).toBeCloseTo(whole.vsize / 2, 9);
+  // At rest on a world it is not moving at all.
+  const rest = viewAt(first, 0);
+  expect(Math.abs(rest.vx)).toBeLessThan(1e-2);
+  expect(rest.size).toBeCloseTo(1, 9);
+});
+
+test('turned back to the world it has hardly left, it does not pull back to come in again', () => {
+  const first = path('earth', 'mars');
+  const back = pathOf(RADII, viewAt(first, 0.1, 0.5), of('earth'), WIDTH, REST);
+  expect(back.pull).toBe(1);
+  // The Earth goes on getting smaller for a moment, as the view was moving, and is never much smaller than it was when the flight was turned.
+  const was = placed(first, of('earth'), 0.1, REST).r;
+  for (let u = 0; u <= 1; u += 0.05) expect(placed(back, of('earth'), u, REST).r).toBeGreaterThan(0.7 * was);
+  const home = placed(back, of('earth'), 1, REST);
+  expect([home.x, home.r].map(round)).toEqual([500, 200]);
+});
+
+test('the stars are the same every time, and move with the view along the row', () => {
   expect(STARS).toHaveLength(170);
   expect(STARS.every((s) => s.x >= 0 && s.x < 1 && s.y >= 0 && s.y < 1)).toBe(true);
   // Each has how near it is, from the farthest to the nearest, and a size; and no two are in one place.
   expect(STARS.every((s) => s.depth > 0 && s.depth <= 1 && s.size > 0)).toBe(true);
   expect(new Set(STARS.map((s) => `${s.x},${s.y}`)).size).toBe(170);
-  expect([ACROSS, GAP, SPACE]).toEqual([2200, 3, '#0b1020']);
+  expect([ACROSS, DUSK, GAP, DRIFT, SPACE]).toEqual([2200, 600, 3, 0.05, '#0b1020']);
 });

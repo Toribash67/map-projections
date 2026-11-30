@@ -175,34 +175,41 @@ world's name where it was "The World" *(our call)*.
 
 ## The trip *(owner: "B")*
 
+The trip is one flight, and the fold and the unfolding are within it, not before and after
+it *(owner, after the look at part two; it was three steps one after another)*.
+
 1. **Fold.** The map morphs to the globe, by the morph the app has, keeping where it is
-   centred. A zoomed view eases back to the whole map as it folds. Over the second half the
-   page darkens to space, with stars.
+   centred, as the view pulls back from it. A zoomed view eases back to the whole map as it
+   folds. The page darkens to space, with stars, as the trip begins.
 2. **Across.** The worlds are in a row, outwards from the Sun with the Moon after the Earth,
    each at its true size beside the others *(owner, after the look at part two)*. The view
    pulls back, goes along the row past the worlds between, and closes in on the other. The
-   globes are still pictures, drawn once. About two seconds.
-3. **Unfold.** The other world's globe morphs to the projection that was left, with its
-   parameters and its centre. Over the first half the page comes back.
+   globes of the other worlds are still pictures.
+3. **Unfold.** Half way the map becomes the other world's, and as the view closes in its
+   globe morphs to the projection that was left, with its parameters and its centre. The
+   page comes back over the last of the trip.
 
 - From the globe there is no fold, and to the globe no unfolding.
 - The projection, its parameters and where it is centred carry over; the zoom does not, and
   the map arrives whole *(our call, told to the owner)*.
 - A click or a key during the trip ends it at once, on the new world *(our call)*.
+- Another world chosen during the trip does not begin it again: the flight goes on to that
+  world from where the view is *(owner, after the look at part two)*.
 - With the system's setting for less motion, there is no trip: the world changes
   *(our call, told to the owner)*.
 - The world that is chosen is kept between visits. A visit that starts on another world
   starts there with no trip.
 - **The world changes when its data has come** *(our call)*. The data is asked for when the
-  world is chosen. The trip waits at the end of the fold until it has come, so the globe
-  that arrives is drawn. Ended by a click or a key before then, the map is the old world's
+  world is chosen. The trip waits half way until it has come, so the globe that unfolds is
+  drawn. Ended by a click or a key before then, the map is the old world's
   again, as it was, and becomes the new world's with no trip when the data comes. If the
   data does not come, the map is the old world's again, the choice goes back to it, and a
   line says the world could not be fetched. The world that is kept between visits is the
   one that is shown, never one that was only asked for.
 
 The mock-up the owner chose from is described in "The trial" below; its timings (a fold of
-1.4 s, 2.2 s across, 1.4 s to unfold) are where to start, and the builder's to tune.
+1.4 s, 2.2 s across, 1.4 s to unfold) were where to start. As built now a trip on a map is
+2.8 s, a fold in its first half and an unfolding in its second, and from the globe 2.2 s.
 
 ## Where the data is from
 
@@ -500,3 +507,26 @@ ways to show the order the owner chose the row that is flown along.
   never in the picture has none.
 - **Not changed** *(our calls, agreed)*: how far apart the worlds are is made up; a map at
   rest fills the window on every world; the flight takes as long whatever its length.
+- **The fold and the unfolding are within the flight** *(owner: "unfolding into or from a map
+  projection should not occur after the transition animation, but during")*. A trip was a
+  fold, then a flight, then an unfolding: 5 s. It is now one flight of 2.8 s on a map, as
+  long as a fold and an unfolding, and of 2.2 s from the globe. The map's own world is drawn
+  as the map is, folding or unfolding, as many times smaller as the view has its globe; the
+  other worlds are still pictures. Half way the map becomes the other world's and the world
+  that is left becomes a picture. If the data has not come by then the view waits there,
+  where it used to wait at the end of the fold; the world travelled to is plain ground in
+  the picture until it comes.
+- **The page darkens over the first 0.6 s of a trip and lightens over its last 0.6 s**, by
+  the clock and not by the morph, which no longer has the page to itself; so it does from
+  and to the globe too, where it used to change at once. The stars move with the view along
+  the row, and not by a share of each flight.
+- **Another world chosen during a trip turns the flight to it** *(owner: "the animation
+  should not reset, but rather start from the current position")*. The trip under way used
+  to end at once on its world, and a new one began there. Now the flight to the new world
+  sets off from where the view is and moving as it was (a cubic that begins as fast as the
+  view was going and ends at rest), the page stays as dark as it is, and the map goes on
+  folding, or folds again if it had begun to unfold. The map is of the world it was of until
+  half way to the new one, so a world that is only passed over is never shown as the map.
+  Turned back to the world the map is of, the map unfolds from how it is at once, the view
+  does not pull back again, and the flight is half as long. A view that goes from rest to
+  rest now moves by the same cubic (a smoothstep) where it moved by the morph's own easing.
