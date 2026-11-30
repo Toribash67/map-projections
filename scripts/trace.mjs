@@ -130,7 +130,7 @@ const MOST_TURNS = 8;
  *
  * The grid is traced over `turns` sheets, side by side, so that what crosses the date line is traced whole across it; and with a row
  * above them and one below, each the height of its pole all along, so that what covers a pole reaches the head or the foot of the
- * sheets all along too. Of the copies of everything, the one that begins in the western sheet is kept. What is left that touches the
+ * sheets all along too. Of the copies of everything, the first that is whole is kept. What is left that touches the
  * edge of the sheets goes round the sphere: of each of its lines from one side of the sheets to the other, one whole turn is a ring
  * round a pole, and its edges along the head, the foot and the sides are no part of it.
  *
@@ -165,8 +165,13 @@ export function traced(values, width, height, level, tolerance, least) {
     const placed = (ring) => ring.map(([x, y]) => [lon(x), lat(y)]).reverse();
     /** Which edge of the sheets a traced point is on, if any: there the tracing closes a shape that the sphere does not. */
     const edge = ([x, y]) => (x <= 0 ? 'west' : x >= across ? 'east' : y <= 0 ? 'head' : y >= down ? 'foot' : null);
-    /** Whether a ring is the one of its copies that is kept: it begins in the western sheet. */
-    const western = (ring) => ring.reduce((least, [x]) => Math.min(least, x), Infinity) < width;
+    /**
+     * Whether a ring is the one of its copies that is kept: it begins in the western sheet, or in the first column of the next. A
+     * shape that begins in column 0 touches the west side of the sheets, so its first whole copy begins a turn on. A ring's
+     * westernmost point is between the middle of its westernmost column and the middle of the column before: for column `width`,
+     * past `width - 0.5` and no further than `width + 0.5`; for any column after it, further. So each is kept exactly once.
+     */
+    const western = (ring) => ring.reduce((least, [x]) => Math.min(least, x), Infinity) <= width + 0.5;
 
     /**
      * One whole turn of a line that goes from one side of the sheets to the other, which is `turns` turns of a ring round a pole; or

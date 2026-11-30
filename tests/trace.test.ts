@@ -34,6 +34,44 @@ test('the share of a grid over a level is of the sphere, not of the sheet', () =
   expect(shareAbove(north, 360, 180, 2)).toBe(0);
 });
 
+/**
+ * A grid that is 1 from 30° north to 30° south over the given columns, `west` in the westernmost of them and `before` in the column
+ * to the west of that; and 0 elsewhere. Column 0 begins at the date line.
+ */
+function blob(columns: number[], west = 1, before = 0): Float32Array {
+  const values = new Float32Array(360 * 180);
+  const first = columns[0]!;
+  for (let y = 60; y < 120; y++) {
+    for (const x of columns) values[y * 360 + x] = x === first ? west : 1;
+    values[y * 360 + ((first + 359) % 360)] = before;
+  }
+  return values;
+}
+const columns = (from: number, count: number) => Array.from({ length: count }, (_, k) => (from + k) % 360);
+
+// Each is a shape of its own, traced once: the date line is no edge of the sphere, wherever the shape begins or ends against it.
+test.each([
+  ['begins at the date line', columns(0, 10), 1, 0],
+  ['begins at the date line, with its west edge traced short of it', columns(0, 10), 1, 0.4],
+  ['begins at the date line, with its west edge traced past it', columns(0, 10), 0.6, 0],
+  ['ends at the date line', columns(350, 10), 1, 0],
+  ['straddles the date line', columns(355, 10), 1, 0],
+])('a shape that %s is traced once', (_, cells, west, before) => {
+  const values = blob(cells, west, before);
+  const { band } = traced(values, 360, 180, 0.5, 0.01, 0.01);
+  expect(band.coordinates).toHaveLength(1);
+  expect(Math.abs(share(band) - shareAbove(values, 360, 180, 0.5))).toBeLessThan(shareAbove(values, 360, 180, 0.5) / 10);
+});
+
+test('a hole that begins at the date line, in a belt round the equator, is traced once', () => {
+  const values = new Float32Array(360 * 180).map((_, i) => (i >= 360 * 60 && i < 360 * 120 && !(i >= 360 * 80 && i < 360 * 100 && i % 360 < 10) ? 1 : 0));
+  const { band } = traced(values, 360, 180, 0.5, 0.01, 0.01);
+  // Its edge to the north, its edge to the south, and the hole.
+  expect(band.coordinates).toHaveLength(1);
+  expect(band.coordinates[0]).toHaveLength(3);
+  expect(share(band)).toBeCloseTo(shareAbove(values, 360, 180, 0.5), 3);
+});
+
 test('a cap over a pole and a belt round the equator are traced as they were', () => {
   const cap = new Float32Array(360 * 180).map((_, i) => (i < 360 * 30 ? 1 : 0));
   const belt = new Float32Array(360 * 180).map((_, i) => (i >= 360 * 80 && i < 360 * 100 ? 1 : 0));
