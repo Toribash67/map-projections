@@ -62,7 +62,9 @@ for (const id of BODY_IDS.filter((id) => id !== 'earth')) {
     const earth = await coloursOn(page);
     await world(page, id);
     const own = BODIES[id].bands!.colours;
-    const seen = async () => (await coloursOn(page)).filter((colour) => own.includes(colour));
+    // Which colours, not in what order: the order is where each is first met, from the top, and the edge of a globe is shaded
+    // with the theme's colour, so a band that reaches it is first met lower down on one theme than on another.
+    const seen = async () => (await coloursOn(page)).filter((colour) => own.includes(colour)).sort();
     // The highest band of a world may be too small to count.
     expect((await seen()).length).toBeGreaterThanOrEqual(6);
     const light = await seen();
