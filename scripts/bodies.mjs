@@ -8,6 +8,10 @@
 //   cells to a degree, from the PDS Geosciences Node. Half metres above a sphere of 1,737.4 km. Public domain.
 // - Mercury, from MESSENGER's heights as the USGS publishes them: the global DEM at 665 metres a cell, a GeoTIFF of whole metres above
 //   a sphere of 2,439.4 km, from the north pole southward and from longitude 0 eastward. Public domain.
+// - Venus, from Magellan's heights as the USGS publishes them: the global topography at 4,641 metres a cell, a GeoTIFF of whole metres
+//   above a sphere of 6,051 km, from the north pole southward and from longitude -180 eastward. Magellan did not measure 2.6% of the
+//   sphere (both poles above about 85 degrees, wedges in the south, slivers): there the height is NASA's one-degree grid, which has
+//   Magellan's with what it did not measure filled from Pioneer Venus and Venera, kilometres above a sphere of 6,051.848 km. Public domain.
 //
 // A world is a grid of heights, a value for each cell of a sheet of longitude and latitude from the north pole southward. For each
 // of its levels all that is higher is traced into polygons, so each band lies within the one before it. They are made twice:
@@ -49,6 +53,12 @@ const SHARE_LIMIT = 0.01;
  * first, in degrees (the sigma of a Gaussian; a world of craters is too heavy without), then the tolerance of the reduction in
  * degrees and the least area a piece may have in square degrees.
  *
+ * A file may not have measured every cell: `missing` is the value that stands for none. Each such cell is measured from `fill` instead,
+ * a file of numbers parted by white space, `grid` of them, row by row from the north, each in the middle of its cell, whose first column
+ * is centred on the longitude `first`; a height in metres is a number times `scale`, plus `add`. A missing cell takes the fill's height at
+ * its own middle, between the four fill cells round it, going round at the date line and held at the poles. This is done on the file's
+ * own cells, before they are averaged.
+ *
  * The tolerances and least areas are what was used: the plan's to start from, which came under each limit as they were.
  */
 const RECIPES = {
@@ -72,6 +82,18 @@ const RECIPES = {
     coarse: { smooth: 0.8, tolerance: 0.25, least: 2 },
     fine: { smooth: 0.25, tolerance: 0.06, least: 0.05 },
   },
+  venus: {
+    url: 'https://planetarymaps.usgs.gov/mosaic/Venus_Magellan_Topography_Global_4641m_v02.tif',
+    tiff: true,
+    west: -180,
+    shrink: 2,
+    missing: -32768,
+    // NASA's one-degree grid: Magellan's heights with what it did not measure filled from Pioneer Venus and Venera. Its sphere is 848 m
+    // larger in radius than the file's.
+    fill: { url: 'https://pds-geosciences.wustl.edu/mgn/mgn-v-rss-5-gravity-l2-v1/mg_5201/topo/topogrd.dat', grid: [360, 180], first: 239.5, scale: 1000, add: 848 },
+    coarse: { smooth: 0.5, tolerance: 0.3, least: 2 },
+    fine: { smooth: 0.2, tolerance: 0.08, least: 0.1 },
+  },
   mercury: {
     url: 'https://planetarymaps.usgs.gov/mosaic/Mercury_Messenger_USGS_DEM_Global_665m_v2.tif',
     tiff: true,
@@ -89,13 +111,35 @@ async function readTiff(file) {
   return { grid: [image.getWidth(), image.getHeight()], read: (v, i) => v[i], scale: 1, source: values };
 }
 
+const readText = async (url) => readFileSync(await kept(url, CACHE), 'utf8');
+
+/** The height in metres of a recipe's fill at a longitude and latitude, between the four cells round it. */
+function filledAt({ grid: [across, down], first, scale, add }, numbers, lon, lat) {
+  const c = (((lon - first) % 360) + 360) % 360;
+  const r = Math.min(down - 1, Math.max(0, down / 2 - 0.5 - lat));
+  const [c0, r0] = [Math.floor(c), Math.floor(r)];
+  const [c1, r1] = [(c0 + 1) % across, Math.min(r0 + 1, down - 1)];
+  const [fc, fr] = [c - c0, r - r0];
+  const at = (col, row) => numbers[row * across + col];
+  const top = at(c0, r0) * (1 - fc) + at(c1, r0) * fc;
+  const bottom = at(c0, r1) * (1 - fc) + at(c1, r1) * fc;
+  return (top * (1 - fr) + bottom * fr) * scale + add;
+}
+
 /** A world's file as metres on a sheet that begins at the date line, as the app's does, `shrink` cells each way averaged into one. */
-function gridOf({ grid: [across, down], read, scale, west, shrink }, bytes) {
+function gridOf({ grid: [across, down], read, scale, west, shrink, missing, filled }, bytes) {
   const [width, height] = [across / shrink, down / shrink];
   const metres = new Float32Array(width * height);
   const roll = Math.round(((west + 180) / 360) * across);
   for (let y = 0; y < down; y++) {
-    for (let x = 0; x < across; x++) metres[Math.floor(y / shrink) * width + Math.floor(((x + roll) % across) / shrink)] += read(bytes, y * across + x) * scale;
+    for (let x = 0; x < across; x++) {
+      let value = read(bytes, y * across + x);
+      if (value === missing) {
+        if (!filled) throw new Error('a cell was never measured, and the recipe has no fill');
+        value = filledAt(filled.fill, filled.numbers, west + ((x + 0.5) * 360) / across, 90 - ((y + 0.5) * 180) / down) / scale;
+      }
+      metres[Math.floor(y / shrink) * width + Math.floor(((x + roll) % across) / shrink)] += value * scale;
+    }
   }
   for (let i = 0; i < metres.length; i++) metres[i] /= shrink * shrink;
   return { metres, width, height };
@@ -116,7 +160,8 @@ for (const id of asked.length > 0 ? asked : Object.keys(RECIPES)) {
   const recipe = RECIPES[id];
   const file = await kept(recipe.url, CACHE);
   const { source, ...tiff } = recipe.tiff ? await readTiff(file) : { source: readFileSync(file) };
-  const grid = gridOf({ ...recipe, ...tiff }, source);
+  const filled = recipe.fill && { fill: recipe.fill, numbers: (await readText(recipe.fill.url)).trim().split(/\s+/).map(Number) };
+  const grid = gridOf({ ...recipe, ...tiff, filled }, source);
   for (const detail of ['coarse', 'fine']) {
     const { smooth, tolerance, least } = recipe[detail];
     const values = smoothed(grid, smooth);

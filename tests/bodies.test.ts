@@ -26,10 +26,12 @@ const KNOWN: Record<Exclude<BodyId, 'earth'>, { top: Point; floor: Point; shares
   // The high ground on the equator near 8° west, and Rachmaninoff, the lowest ground there is.
   // The second share is of the band that was lost before Task 2: half the world is over 0 m.
   mercury: { top: [-8, 6], floor: [57.6, 27.6], shares: [[0, 0.85, 0.95], [2, 0.46, 0.58]] },
+  // Maxwell Montes, and Atalanta Planitia.
+  venus: { top: [3.3, 65.2], floor: [165, 64], shares: [[0, 0.84, 0.94], [2, 0.43, 0.54]] },
 };
 
 test('every world has a name, a size and a tilt, and every world but the Earth seven levels, eight colours and lines of its own', () => {
-  expect(BODY_IDS).toEqual(['earth', 'mars', 'moon', 'mercury']);
+  expect(BODY_IDS).toEqual(['earth', 'mars', 'moon', 'venus', 'mercury']);
   expect(Object.keys(BODIES)).toEqual([...BODY_IDS]);
   expect(BODIES.earth).toMatchObject({ name: 'Earth', radiusKm: 6371, tilt: 23.44, bands: null, lines: null });
   for (const id of BODY_IDS) expect(BODIES[id]).toMatchObject({ id, name: expect.stringMatching(/^[A-Z][a-z]+$/), radiusKm: expect.any(Number), source: expect.stringMatching(/\S/) });
@@ -48,6 +50,9 @@ test('every world has a name, a size and a tilt, and every world but the Earth s
   expect(BODIES.moon).toMatchObject({ name: 'Moon', radiusKm: 1737.4, tilt: 1.54, source: 'NASA LOLA, Lunar Reconnaissance Orbiter' });
   expect(BODIES.moon.bands).toEqual({ levels: [-3000, -1500, -500, 500, 1500, 3000, 5000], colours: ['#8f8d89', '#a3a19d', '#b5b3af', '#c7c5c0', '#d6d4cf', '#e2e0db', '#eeece8', '#faf9f6'] });
   expect(BODIES.moon.lines).toEqual({ graticule: 'rgba(60, 40, 30, 0.18)', reference: '#5c5a56', standard: '#3b3a37' });
+  expect(BODIES.venus).toMatchObject({ name: 'Venus', radiusKm: 6051.8, tilt: 2.64, source: 'NASA Magellan, with Pioneer Venus and Venera, USGS' });
+  expect(BODIES.venus.bands).toEqual({ levels: [0, 400, 700, 1000, 1500, 2500, 4000], colours: ['#f6e7b4', '#efd592', '#e6c072', '#dba856', '#cc8c40', '#b56f30', '#955425', '#fbf4dc'] });
+  expect(BODIES.venus.lines).toEqual({ graticule: 'rgba(60, 40, 30, 0.18)', reference: '#8a5a1e', standard: '#5e3a12' });
   expect(BODIES.mercury).toMatchObject({ name: 'Mercury', radiusKm: 2439.7, tilt: 0.03, source: 'NASA MESSENGER, USGS' });
   expect(BODIES.mercury.bands).toEqual({ levels: [-2500, -1000, 0, 1000, 2000, 3000, 4000], colours: ['#6f655c', '#82776d', '#958a7f', '#a89d91', '#bbb0a4', '#cdc3b8', '#dfd6cc', '#f1ebe3'] });
   expect(BODIES.mercury.lines).toEqual({ graticule: 'rgba(40, 28, 20, 0.22)', reference: '#4a4138', standard: '#2e2822' });
@@ -229,6 +234,24 @@ test('the seas of the Moon are low and its north pole is in its lowest two bands
   expect(held([0, 89.5])).toBe(2);
   // A band that crosses the date line is there on both sides of it: the far side's highlands.
   expect([held([179.5, 30]), held([-179.5, 30])]).toEqual([6, 6]);
+});
+
+test('where Venus was never measured by Magellan it is as Pioneer Venus and Venera measured it, not its lowest ground', async () => {
+  for (const detail of ['coarse', 'fine'] as const) {
+    const bands = await loadBands('venus', detail);
+    const held = (place: Point) => bands.filter((band) => geoContains(band, place)).length;
+    // Its north pole is low, and under every level; its south pole is over the lowest.
+    expect([held([0, 89.5]), held([0, -89.5])], detail).toEqual([0, 1]);
+    // The middles of the two great holes in the south: Lada Terra, and the ground west of it. Unfilled, each would be in no band.
+    expect([held([-28, -66]), held([45, -60])], detail).toEqual([4, 3]);
+  }
+});
+
+test('Lakshmi Planum and Maat Mons are in the highest band of Venus, and Sedna Planitia in none', async () => {
+  const bands = await loadBands('venus', 'coarse');
+  const held = (place: Point) => bands.filter((band) => geoContains(band, place)).length;
+  expect([held([-21, 68.6]), held([-165.4, 0.5]), held([-20, 43])]).toEqual([7, 7, 0]);
+  expect([held([179.5, 30]), held([-179.5, 30])]).toEqual([3, 3]);
 });
 
 test('the northern plains of Mercury are under every level, and its north pole with them', async () => {
