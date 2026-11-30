@@ -21,15 +21,15 @@
 // cut through one, as a globe's edge makes, filled the far side of the globe in a morph. So where the reduction has made two
 // segments meet, the points it took from between them are put back, a point at a time, until they are clear of one another.
 //
-// Another world is another row of `RECIPES`, with a description in src/bodies/body.ts, whose levels these are.
+// Another world is another row of `RECIPES`, with a description in src/bodies/body.ts, whose levels it is traced at.
 import { readFileSync, statSync } from 'node:fs';
 import { contours } from 'd3-contour';
+import { BODIES, POINT_LIMIT } from '../src/bodies/body.ts';
 import { filled, kept, rounded, sheetArea, write } from './reduce.mjs';
 
 const CACHE = new URL('../node_modules/.cache/bodies/', import.meta.url);
 const OUT = new URL('../src/data/bodies/', import.meta.url);
 
-const POINT_LIMIT = 15_000;
 const SIZE_LIMIT = 2 * 1024 * 1024;
 
 /**
@@ -49,7 +49,6 @@ const RECIPES = {
     scale: 1,
     west: 0,
     shrink: 2,
-    levels: [-4000, -2500, -1000, 500, 2000, 4000, 8000],
     coarse: { smooth: 0, tolerance: 0.3, least: 2 },
     fine: { smooth: 0, tolerance: 0.06, least: 0.05 },
   },
@@ -306,13 +305,24 @@ function smoothed({ metres, width, height }, degrees) {
 
 const pointsOf = (bands) => bands.reduce((n, band) => n + band.coordinates.reduce((m, polygon) => m + polygon.reduce((k, ring) => k + ring.length, 0), 0), 0);
 
+// Every world with bands has a recipe and every recipe a world, before anything is fetched.
+const banded = Object.values(BODIES).filter((body) => body.bands).map((body) => body.id);
+const unmade = banded.filter((id) => !(id in RECIPES));
+const unknown = Object.keys(RECIPES).filter((id) => !banded.includes(id));
+if (unmade.length > 0) throw new Error(`no recipe for ${unmade.join(', ')}, which has bands`);
+if (unknown.length > 0) throw new Error(`a recipe for ${unknown.join(', ')}, which is not a world with bands`);
+const asked = process.argv.slice(2);
+const stray = asked.filter((id) => !(id in RECIPES));
+if (stray.length > 0) throw new Error(`no recipe for ${stray.join(', ')}`);
+
 let amiss = false;
-for (const [id, recipe] of Object.entries(RECIPES)) {
+for (const id of asked.length > 0 ? asked : Object.keys(RECIPES)) {
+  const recipe = RECIPES[id];
   const grid = gridOf(recipe, readFileSync(await kept(recipe.url, CACHE)));
   for (const detail of ['coarse', 'fine']) {
     const { smooth, tolerance, least } = recipe[detail];
     const values = smoothed(grid, smooth);
-    const made = recipe.levels.map((level) => traced(values, grid.width, grid.height, level, tolerance, least));
+    const made = BODIES[id].bands.levels.map((level) => traced(values, grid.width, grid.height, level, tolerance, least));
     const bands = made.map(({ band }) => band);
     const name = `${id}-${detail}`;
     const crossed = made.reduce((sum, { crossed }) => sum + crossed, 0);

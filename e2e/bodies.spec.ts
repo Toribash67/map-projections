@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { BODIES, BODY_IDS } from '../src/bodies/body';
 import { compile } from '../src/projections/compile';
 import type { LonLat, ProjectionState } from '../src/projections/types';
 import { mapStyle } from '../src/render/style';
@@ -46,10 +47,10 @@ const frames = (page: Page, count = 2) =>
 
 const app = <T>(page: Page, read: string): Promise<T> => page.evaluate((read) => new Function('app', `return ${read}`)((window as any).__app), read) as Promise<T>;
 
-/** The requests the page has made for a file of Mars, from now on. */
-function marsRequests(page: Page): string[] {
+/** The requests the page has made for a file of any other world, from now on. */
+function bodyRequests(page: Page): string[] {
   const seen: string[] = [];
-  page.on('request', (request) => void (/bodies\/mars/.test(request.url()) && seen.push(request.url())));
+  page.on('request', (request) => void (/bodies\/[a-z]+-(coarse|fine)/.test(request.url()) && seen.push(request.url())));
   return seen;
 }
 
@@ -71,8 +72,27 @@ test('Mars is drawn in its bands in the Earth\'s place, and the Earth comes back
   expect(await mapPixel(page, CX, CY)).toEqual(sea);
 });
 
+for (const id of BODY_IDS.filter((id) => id !== 'earth')) {
+  test(`${BODIES[id].name} is drawn in its own colours, the same on every theme, and the Earth comes back as it was`, async ({ page }) => {
+    await open(page);
+    const earth = await coloursOn(page);
+    await world(page, id);
+    const own = BODIES[id].bands!.colours;
+    const seen = async () => (await coloursOn(page)).filter((colour) => own.includes(colour));
+    // The highest band of a world may be too small to count.
+    expect((await seen()).length).toBeGreaterThanOrEqual(6);
+    const light = await seen();
+    await page.evaluate(() => (window as any).__app.setTheme('blueprint'));
+    await frames(page);
+    expect(await seen()).toEqual(light);
+    await page.evaluate(() => (window as any).__app.setTheme('auto'));   // as it starts
+    await world(page, 'earth');
+    expect(await coloursOn(page)).toEqual(earth);
+  });
+}
+
 test('the map as it starts fetches nothing of another world, and Mars is fetched when it is chosen', async ({ page }) => {
-  const seen = marsRequests(page);
+  const seen = bodyRequests(page);
   await open(page);
   await pick(page, 'mercator');
   await settle(page);
@@ -200,7 +220,7 @@ test('a visit that starts on a world that cannot be fetched goes to the Earth, a
 });
 
 test('zoomed in on Mars the finer bands are fetched, and only then', async ({ page }) => {
-  const seen = marsRequests(page);
+  const seen = bodyRequests(page);
   const fine = () => seen.filter((url) => url.includes('mars-fine')).length;
   await open(page);
   await pick(page, 'robinson');
@@ -254,7 +274,7 @@ const sceneLayerNames = (page: Page) => page.evaluate(() => Object.keys((window 
 
 test('the world is chosen beside the projections, and the choice is kept up with what is shown', async ({ page }) => {
   await open(page);
-  await expect(worlds(page).getByRole('radio')).toHaveCount(2);
+  await expect(worlds(page).getByRole('radio')).toHaveCount(BODY_IDS.length);
   await expect(worlds(page).getByRole('radio', { name: 'Earth' })).toBeChecked();
   // It sits between the heading and the filter.
   const order = await page.locator('#sidebar > *').evaluateAll((els) => els.map((el) => el.tagName === 'H1' ? 'heading' : el.classList.contains('world-chooser') ? 'world' : el.id === 'filter' ? 'filter' : 'other'));

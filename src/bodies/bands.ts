@@ -4,11 +4,10 @@ import type { BodyId } from './body';
 export type BandDetail = 'coarse' | 'fine';
 
 // Traced by scripts/bodies.mjs, which says where each is from. Each file is a chunk of its own, fetched when its world is first
-// chosen and never at start-up.
-const files: Record<string, () => Promise<{ default: unknown }>> = {
-  'mars-coarse': () => import('../data/bodies/mars-coarse.json'),
-  'mars-fine': () => import('../data/bodies/mars-fine.json'),
-};
+// chosen and never at start-up. They are found, not listed: a world's files are all that adding it takes.
+const files: Record<string, () => Promise<{ default: unknown }>> = Object.fromEntries(
+  Object.entries(import.meta.glob<{ default: unknown }>('../data/bodies/*.json')).map(([path, load]) => [path.slice(path.lastIndexOf('/') + 1, -'.json'.length), load]),
+);
 
 const asked = new Map<string, Promise<GeoJSON.MultiPolygon[]>>();
 const arrived = new Map<string, GeoJSON.MultiPolygon[]>();
@@ -21,7 +20,9 @@ export function loadBands(id: Exclude<BodyId, 'earth'>, detail: BandDetail): Pro
   const file = `${id}-${detail}`;
   let bands = asked.get(file);
   if (!bands) {
-    bands = files[file]!().then((module) => {
+    const load = files[file];
+    if (!load) return Promise.reject(new Error(`no bands for ${file}`));
+    bands = load().then((module) => {
       const list = module.default as GeoJSON.MultiPolygon[];
       arrived.set(file, list);
       return list;

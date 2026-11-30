@@ -1,7 +1,7 @@
 import { geoArea, geoContains } from 'd3-geo';
 import { describe, expect, test } from 'vitest';
 import { bandsNow, loadBands } from '../src/bodies/bands';
-import { BODIES, BODY_IDS, isBody, POINT_LIMIT } from '../src/bodies/body';
+import { BODIES, BODY_IDS, isBody, POINT_LIMIT, type BodyId } from '../src/bodies/body';
 import { buildScene } from '../src/morph/scene';
 import { referenceCircles } from '../src/layers/layers';
 import { bodyStyle, mapStyle, styleOf } from '../src/render/style';
@@ -10,13 +10,36 @@ import type { Orientation } from '../src/projections/types';
 import { projectPoint } from '../src/screen/screen';
 import { filledAt, member } from './sceneSupport';
 
-test('every world has a name, a size and a tilt, and another world seven levels and eight colours', () => {
+const BANDED = BODY_IDS.filter((id): id is Exclude<BodyId, 'earth'> => id !== 'earth');
+
+type Point = [number, number];
+
+/**
+ * What is known of each world apart from its files: a place in its highest band, a place in none, and the share of the sphere that
+ * two of its bands have. A ring wound the wrong way, or a shape lost in the tracing, changes a share out of all measure.
+ */
+const KNOWN: Record<Exclude<BodyId, 'earth'>, { top: Point; floor: Point; shares: [band: number, from: number, to: number][] }> = {
+  // Olympus Mons, and the floor of Hellas.
+  mars: { top: [-133.8, 18.65], floor: [70, -42], shares: [[0, 0.75, 0.97], [3, 0.35, 0.5]] },
+};
+
+test('every world has a name, a size and a tilt, and every world but the Earth seven levels, eight colours and lines of its own', () => {
   expect(BODY_IDS).toEqual(['earth', 'mars']);
+  expect(Object.keys(BODIES)).toEqual([...BODY_IDS]);
   expect(BODIES.earth).toMatchObject({ name: 'Earth', radiusKm: 6371, tilt: 23.44, bands: null, lines: null });
+  for (const id of BODY_IDS) expect(BODIES[id]).toMatchObject({ id, name: expect.stringMatching(/^[A-Z][a-z]+$/), radiusKm: expect.any(Number), source: expect.stringMatching(/\S/) });
+  for (const id of BANDED) {
+    const { levels, colours } = BODIES[id].bands!;
+    expect(levels, id).toHaveLength(7);
+    expect([...levels].sort((a, b) => a - b), id).toEqual(levels);
+    expect(colours, id).toHaveLength(8);
+    expect(new Set(colours).size, id).toBe(8);
+    for (const colour of colours) expect(colour, id).toMatch(/^#[0-9a-f]{6}$/);
+    expect(Object.keys(BODIES[id].lines!), id).toEqual(['graticule', 'reference', 'standard']);
+  }
+  // Mars's own, as part one has them.
   expect(BODIES.mars).toMatchObject({ name: 'Mars', radiusKm: 3389.5, tilt: 25.19 });
-  expect(BODIES.mars.bands!.levels).toEqual([-4000, -2500, -1000, 500, 2000, 4000, 8000]);
-  expect(BODIES.mars.bands!.colours).toEqual(['#f3e2c8', '#e8c9a4', '#dcae84', '#cf9a74', '#b97f5c', '#9c6247', '#7a4735', '#f4efe9']);
-  for (const id of BODY_IDS) if (BODIES[id].bands) expect(BODIES[id].bands!.colours).toHaveLength(BODIES[id].bands!.levels.length + 1);
+  expect(BODIES.mars.bands).toEqual({ levels: [-4000, -2500, -1000, 500, 2000, 4000, 8000], colours: ['#f3e2c8', '#e8c9a4', '#dcae84', '#cf9a74', '#b97f5c', '#9c6247', '#7a4735', '#f4efe9'] });
   expect([isBody('mars'), isBody('pluto'), isBody(3)]).toEqual([true, false, false]);
 });
 
@@ -44,48 +67,18 @@ test('a world brings its ground and its lines to a style, and a theme brings the
 
 const points = (bands: GeoJSON.MultiPolygon[]) => bands.reduce((n, band) => n + band.coordinates.reduce((m, polygon) => m + polygon.reduce((k, ring) => k + ring.length, 0), 0), 0);
 
-test('Mars has a band to a level, each within the one before it, none off the sheet, and few enough points to move', async () => {
-  const [coarse, fine] = [await loadBands('mars', 'coarse'), await loadBands('mars', 'fine')];
-  for (const bands of [coarse, fine]) {
-    expect(bands).toHaveLength(7);
-    for (const band of bands) for (const polygon of band.coordinates) for (const ring of polygon) for (const [lon, lat] of ring) expect(Math.abs(lon!) <= 180 && Math.abs(lat!) <= 90).toBe(true);
-    // Each lies within the one before it: a higher band is smaller. Measured as tests/world.test.ts measures the Earth's heights.
-    const areas = bands.map((band) => band.coordinates.reduce((sum, polygon) => sum + geoArea({ type: 'Polygon', coordinates: polygon }), 0));
-    for (let i = 1; i < areas.length; i++) expect(areas[i]!).toBeLessThan(areas[i - 1]!);
-    // Wound as the cut reads it. Wound the other way these shares would be what is left of the globe: about two fifths of Mars
-    // is over 500 m, and nearly all of it over -4000 m. (A band of Mars may be more than half the globe, as none of the Earth's is.)
-    expect(areas[3]! / (4 * Math.PI)).toBeGreaterThan(0.35);
-    expect(areas[3]! / (4 * Math.PI)).toBeLessThan(0.5);
-    expect(areas[0]! / (4 * Math.PI)).toBeGreaterThan(0.75);
-    expect(areas[0]! / (4 * Math.PI)).toBeLessThan(0.97);
-  }
-  expect(points(coarse)).toBeLessThanOrEqual(POINT_LIMIT);
-  expect(points(fine)).toBeGreaterThan(points(coarse));
-  // Olympus Mons is in the highest band, and the floor of Hellas in none.
-  expect(geoContains(coarse[6]!, [-133.8, 18.65])).toBe(true);
-  expect(geoContains(coarse[0]!, [70, -42])).toBe(false);
-  expect(await loadBands('mars', 'coarse')).toBe(coarse);
-  expect(bandsNow('mars', 'coarse')).toBe(coarse);
-});
-
 // Every file of every world, as its text: read as tests/world.test.ts reads the Earth's.
 const texts = import.meta.glob<string>('../src/data/bodies/*.json', { query: '?raw', import: 'default' });
 
-test('no file of a world is more than two megabytes', async () => {
-  expect(Object.keys(texts).sort()).toEqual(['../src/data/bodies/mars-coarse.json', '../src/data/bodies/mars-fine.json']);
+test('every world drawn in bands has a coarse file and a fine one, none of more than two megabytes, and there is no other file', async () => {
+  expect(Object.keys(texts).sort()).toEqual(BANDED.flatMap((id) => [`../src/data/bodies/${id}-coarse.json`, `../src/data/bodies/${id}-fine.json`]).sort());
   for (const [name, text] of Object.entries(texts)) expect((await text()).length, name).toBeLessThan(2 * 1024 * 1024);
 });
 
-test('Mars\'s bands are cut on every map without a throw, the most interrupted and one with a pole in the middle among them', async () => {
-  const bands = await loadBands('mars', 'coarse');
-  for (const id of ['goode', 'butterfly', 'peirce', 'globe', 'mercator', 'azimuthal-equidistant']) {
-    const m = member(id, id === 'azimuthal-equidistant' ? { lon: 0, lat: 90, tilt: 0 } : undefined);
-    const scene = buildScene(Object.fromEntries(bands.map((band, i) => [`band${i}`, band])), [m], null, false);
-    expect(scene.layers.band0!.length, id).toBeGreaterThan(0);
-  }
+test('a world with no files is refused by its name', async () => {
+  await expect(loadBands('pluto' as never, 'coarse')).rejects.toThrow('no bands for pluto-coarse');
 });
 
-type Point = [number, number];
 /** Which side of the line from a to b the point c is on: above zero to its left, zero on it. */
 const side = (a: Point, b: Point, c: Point) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
 /** Whether two segments cross on the sheet: each has an end to either side of the other. Meeting at an end is not crossing. */
@@ -115,41 +108,95 @@ function crossings(r: Point[], s: Point[], turns = 0): number {
 }
 const TURNS = [-720, -360, 0, 360, 720];
 
-test('no ring of a band crosses itself or another ring of its band: a loop wound backwards reads on the sphere as all but itself', async () => {
-  for (const detail of ['coarse', 'fine'] as const) {
-    const bands = await loadBands('mars', detail);
-    bands.forEach((band, level) => {
-      const rings = (band.coordinates.flat() as Point[][]).map(runOn);
-      const boxes = rings.map(boxOf);
-      expect(rings.filter((ring) => crossings(ring, ring) > 0).length, `${detail} band ${level}: rings that cross themselves`).toBe(0);
-      let pairs = 0;
-      for (let i = 0; i < rings.length; i++) {
-        for (let j = i + 1; j < rings.length; j++) {
-          for (const turns of TURNS) {
-            const moved = [boxes[j]![0]! + turns, boxes[j]![1]! + turns, boxes[j]![2]!, boxes[j]![3]!];
-            if (!apart(boxes[i]!, moved) && crossings(rings[i]!, rings[j]!, turns) > 0) pairs++;
-          }
-        }
-      }
-      expect(pairs, `${detail} band ${level}: pairs of rings that cross`).toBe(0);
-    });
-  }
-});
-
-test('a band is a shape on the sphere and not on the sheet: none has an edge along the date line, or a point on a pole', async () => {
-  // A shape of the sheet is slit along the date line and opened out along each pole. The cuts of a morph are made on the sphere,
-  // where the slit has no width and the edge along a pole is one point many times, and they go wrong there.
-  for (const detail of ['coarse', 'fine'] as const) {
-    for (const band of await loadBands('mars', detail)) {
-      for (const ring of band.coordinates.flat()) {
-        expect(ring[0], detail).toEqual(ring.at(-1));
-        ring.forEach(([lon, lat], i) => {
-          expect(Math.abs(lat!), `${detail}: ${lon}, ${lat}`).toBeLessThan(90);
-          if (i > 0 && Math.abs(lon!) === 180) expect(Math.abs(ring[i - 1]![0]!), `${detail}: ${lon}, ${lat}`).not.toBe(180);
-        });
+describe.each(BANDED)('the bands of %s', (id) => {
+  test('one to a level, each within the one before it, none off the sheet, few enough points to move, and of the share its heights give it', async () => {
+    const [coarse, fine] = [await loadBands(id, 'coarse'), await loadBands(id, 'fine')];
+    for (const [detail, bands] of [['coarse', coarse], ['fine', fine]] as const) {
+      expect(bands, detail).toHaveLength(7);
+      for (const band of bands) for (const polygon of band.coordinates) for (const ring of polygon) for (const [lon, lat] of ring) expect(Math.abs(lon!) <= 180 && Math.abs(lat!) <= 90).toBe(true);
+      // Each lies within the one before it: a higher band is smaller. Measured as tests/world.test.ts measures the Earth's heights.
+      const areas = bands.map((band) => band.coordinates.reduce((sum, polygon) => sum + geoArea({ type: 'Polygon', coordinates: polygon }), 0));
+      for (let i = 1; i < areas.length; i++) expect(areas[i]!, `${detail} band ${i}`).toBeLessThan(areas[i - 1]!);
+      // Wound as the cut reads it. Wound the other way these shares would be what is left of the globe. (A band of another world
+      // may be more than half the globe, as none of the Earth's is.)
+      for (const [band, from, to] of KNOWN[id].shares) {
+        expect(areas[band]! / (4 * Math.PI), `${detail} band ${band}`).toBeGreaterThan(from);
+        expect(areas[band]! / (4 * Math.PI), `${detail} band ${band}`).toBeLessThan(to);
       }
     }
-  }
+    expect(points(coarse)).toBeLessThanOrEqual(POINT_LIMIT);
+    expect(points(fine)).toBeGreaterThan(points(coarse));
+    expect(geoContains(coarse[6]!, KNOWN[id].top)).toBe(true);
+    expect(geoContains(coarse[0]!, KNOWN[id].floor)).toBe(false);
+    expect(await loadBands(id, 'coarse')).toBe(coarse);
+    expect(bandsNow(id, 'coarse')).toBe(coarse);
+  });
+
+  test('cut on every map without a throw, the most interrupted and one with a pole in the middle among them', async () => {
+    const bands = await loadBands(id, 'coarse');
+    for (const map of ['goode', 'butterfly', 'peirce', 'globe', 'mercator', 'azimuthal-equidistant']) {
+      const m = member(map, map === 'azimuthal-equidistant' ? { lon: 0, lat: 90, tilt: 0 } : undefined);
+      const scene = buildScene(Object.fromEntries(bands.map((band, i) => [`band${i}`, band])), [m], null, false);
+      expect(scene.layers.band0!.length, map).toBeGreaterThan(0);
+    }
+  });
+
+  test('no ring crosses itself or another ring of its band: a loop wound backwards reads on the sphere as all but itself', async () => {
+    for (const detail of ['coarse', 'fine'] as const) {
+      const bands = await loadBands(id, detail);
+      bands.forEach((band, level) => {
+        const rings = (band.coordinates.flat() as Point[][]).map(runOn);
+        const boxes = rings.map(boxOf);
+        expect(rings.filter((ring) => crossings(ring, ring) > 0).length, `${detail} band ${level}: rings that cross themselves`).toBe(0);
+        let pairs = 0;
+        for (let i = 0; i < rings.length; i++) {
+          for (let j = i + 1; j < rings.length; j++) {
+            for (const turns of TURNS) {
+              const moved = [boxes[j]![0]! + turns, boxes[j]![1]! + turns, boxes[j]![2]!, boxes[j]![3]!];
+              if (!apart(boxes[i]!, moved) && crossings(rings[i]!, rings[j]!, turns) > 0) pairs++;
+            }
+          }
+        }
+        expect(pairs, `${detail} band ${level}: pairs of rings that cross`).toBe(0);
+      });
+    }
+  });
+
+  test('a shape on the sphere and not on the sheet: no edge along the date line, and no point on a pole', async () => {
+    // A shape of the sheet is slit along the date line and opened out along each pole. The cuts of a morph are made on the sphere,
+    // where the slit has no width and the edge along a pole is one point many times, and they go wrong there.
+    for (const detail of ['coarse', 'fine'] as const) {
+      for (const band of await loadBands(id, detail)) {
+        for (const ring of band.coordinates.flat()) {
+          expect(ring[0], detail).toEqual(ring.at(-1));
+          ring.forEach(([lon, lat], i) => {
+            expect(Math.abs(lat!), `${detail}: ${lon}, ${lat}`).toBeLessThan(90);
+            if (i > 0 && Math.abs(lon!) === 180) expect(Math.abs(ring[i - 1]![0]!), `${detail}: ${lon}, ${lat}`).not.toBe(180);
+          });
+        }
+      }
+    }
+  });
+
+  // A band's piece that the cut gets inside out fills the far side of the globe until the map is at rest.
+  test.each([{ globe: { lon: 0, lat: 0 }, to: 'mercator' }, { globe: { lon: -120, lat: 35 }, to: 'robinson' }])('in a morph from a globe at $globe.lon° to $to, each band is drawn where it is and nowhere else', async ({ globe, to }) => {
+    const bands = await loadBands(id, 'coarse');
+    const held = (place: Point) => bands.map((band) => geoContains(band, place));
+    const [from, flat] = [member('globe', globe), member(to, { lon: globe.lon, lat: 0 })];
+    const scene = buildScene(Object.fromEntries(bands.map((band, i) => [`band${i}`, band])), [from], flat, false);
+    let asked = 0;
+    for (let lon = -170; lon <= 170; lon += 20) {
+      for (let lat = -70; lat <= 70; lat += 20) {
+        // Only where it is plain what is there: every band says the same two degrees to each side.
+        const here = held([lon, lat]);
+        if (!([[2, 0], [-2, 0], [0, 2], [0, -2]] as Point[]).every(([dx, dy]) => held([lon + dx, lat + dy]).join() === here.join())) continue;
+        asked++;
+        const [x, y] = projectPoint(flat.compiled, flat.screen, [lon, lat]);
+        expect(bands.map((_, i) => filledAt(scene.layers[`band${i}`]!, (piece) => piece.dst, x, y)), `at ${lon}, ${lat}`).toEqual(here);
+      }
+    }
+    expect(asked).toBeGreaterThanOrEqual(15);
+  });
 });
 
 test('the poles of Mars are in the bands their heights put them in: the north in the lowest two, and the south in the lowest five', async () => {

@@ -4,7 +4,9 @@
  *
  * It is a body in code, as `World` is already the Earth's extra data (`src/data/world.ts`). On screen it is a world.
  */
-export type BodyId = 'earth' | 'mars';
+/** The worlds in the order they are listed in: the one list of them. */
+export const BODY_IDS = ['earth', 'mars'] as const;
+export type BodyId = (typeof BODY_IDS)[number];
 
 export interface Body {
   id: BodyId;
@@ -35,9 +37,6 @@ export const BODIES: Record<BodyId, Body> = {
     source: 'NASA MOLA, Mars Global Surveyor',
   },
 };
-
-/** The worlds in the order they are listed in. */
-export const BODY_IDS: readonly BodyId[] = ['earth', 'mars'];
 
 export const isBody = (v: unknown): v is BodyId => typeof v === 'string' && Object.hasOwn(BODIES, v);
 

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { BODIES } from '../src/bodies/body';
+import { BODIES, BODY_IDS, type BodyId } from '../src/bodies/body';
 import { legendSections, patchColour, sourcesOf } from '../src/plate/legend';
 import { bodyStyle, mapStyle } from '../src/render/style';
 import { DEFAULT_LAYERS, DEFAULT_MAP_LAYERS, type Corner, type LayerState } from '../src/layers/layers';
@@ -9,6 +9,7 @@ import { computeScreen, mapSize, PADDING } from '../src/screen/screen';
 import { stopOf } from './stopOf';
 import { VIEW } from './sceneSupport';
 
+const BANDED = BODY_IDS.filter((id): id is Exclude<BodyId, 'earth'> => id !== 'earth');
 const measure = (text: string) => 0.6 * text.length;
 const layers = (on: Partial<LayerState['on']>, rest: Partial<LayerState> = {}): LayerState => ({ ...DEFAULT_LAYERS, ...rest, on: { ...DEFAULT_LAYERS.on, ...on } });
 const bonne = stateForStop(stopOf('bonne'));
@@ -142,6 +143,15 @@ describe('a picture of another world', () => {
     expect(legendSections(DEFAULT_LAYERS)).toEqual(legendSections(DEFAULT_LAYERS, BODIES.earth));
     expect(patchColour(bodyStyle(mapStyle('light'), BODIES.mars), { patch: 'bands', index: 0 })).toBe('#f3e2c8');
     expect(patchColour(bodyStyle(mapStyle('light'), BODIES.mars), { patch: 'bands', index: 7 })).toBe('#f4efe9');
+  });
+
+  test.each(BANDED)('the title that is offered, the legend and the source of %s are its own', (id) => {
+    const body = BODIES[id];
+    expect(titleFor(DEFAULT_LAYERS, body)).toBe(body.name);
+    const [section] = legendSections(DEFAULT_LAYERS, body);
+    expect(section!.rows).toHaveLength(8);
+    expect([section!.rows[0]!.text, section!.rows[7]!.text]).toEqual([`over ${body.bands!.levels[6]} m`, `under ${body.bands!.levels[0]} m`]);
+    expect(sourcesOf(DEFAULT_LAYERS, body)).toEqual([body.source]);
   });
 
   test('its legend has nothing of the Earth, whatever is switched on', () => {
