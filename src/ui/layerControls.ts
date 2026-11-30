@@ -1,5 +1,5 @@
 import type { App } from '../app';
-import { BODIES, BODY_IDS } from '../bodies/body';
+import { BODIES, BODY_IDS, type Body } from '../bodies/body';
 import { layerNames, UNDER_GROUND, type GraticuleStep, type MapLayerId } from '../layers/layers';
 import { hasStandardLines } from '../layers/standardLines';
 import { PALETTES } from '../theme/palette';
@@ -22,8 +22,8 @@ const TIPS: Record<MapLayerId, string> = {
   drawings: 'The shapes drawn on the map',
 };
 const NO_STANDARD = 'This map has no parallel where its scale is true everywhere along it';
-/** Why a layer that a picture of the Earth takes the place of cannot be switched while the picture lies on one. */
-export const UNDER_PICTURE = 'The picture of the Earth is in its place';
+/** Why a layer that a picture of a world from space takes the place of cannot be switched while the picture lies on one. */
+export const underPicture = (body: Body): string => `The picture of ${body.said} is in its place`;
 const STEPS: GraticuleStep[] = [10, 15, 30];
 const UNDER = 'The graticule under the land: over the sea only';
 
@@ -107,8 +107,8 @@ export function createMapLayerControls(app: App, underGround: () => boolean = ()
       input.checked = on[id];
       // A layer that this map cannot show stays as it was asked for, and says why it is not seen.
       if (id === 'standard') disable(hasStandardLines(app.state.defId) ? null : NO_STANDARD);
-      // On a picture of the Earth the fills are not drawn: they stay as they were asked for, and say why they are not seen.
-      if (UNDER_GROUND.includes(id)) disable(underGround() ? UNDER_PICTURE : null);
+      // On a picture of the world from space the fills are not drawn: they stay as they were asked for, and say why they are not seen.
+      if (UNDER_GROUND.includes(id)) disable(underGround() ? underPicture(BODIES[app.body]) : null);
     }
     for (const input of stepInputs) {
       input.checked = Number(input.value) === graticuleStep;

@@ -104,12 +104,15 @@ export const pictureLayers = (map: MapLayers, print: PrintLayers): LayerState =>
 
 export const DEFAULT_LAYERS: LayerState = pictureLayers(DEFAULT_MAP_LAYERS, DEFAULT_PRINT);
 
-/** The layers a picture of the Earth takes the place of, besides what colours the land: every fill of land and sea. They would hide it. */
-export const UNDER_GROUND: readonly LayerId[] = ['land', 'political', 'depth', 'lakes', 'ice'];
+/**
+ * The layers a picture of a world from space takes the place of, besides what colours the land: every fill of land and sea, and the
+ * bands of height of a world that is drawn in them. They would hide it.
+ */
+export const UNDER_GROUND: readonly LayerId[] = ['land', 'political', 'depth', 'lakes', 'ice', 'height'];
 
 /**
- * The layers a picture really has on the ground chosen for it. On a picture of the Earth the fills are off and the land is not
- * coloured, whatever was chosen: what was chosen is kept as it is, for when the ground is drawn again. Drawn, they are as given.
+ * The layers a picture really has on the ground chosen for it. On a picture of its world from space the fills are off and the land is
+ * not coloured, whatever was chosen: what was chosen is kept as it is, for when the ground is drawn again. Drawn, they are as given.
  */
 export function grounded(layers: LayerState): LayerState {
   if (layers.ground !== 'satellite') return layers;
@@ -143,14 +146,15 @@ const ANY_WORLD: readonly LayerId[] = ['degrees', 'legend', 'frame', 'titleBox']
 export const EARTH_ONLY: readonly LayerId[] = ['land', 'coast', 'borders', 'political', ...(Object.keys(DEFAULT_PRINT.on) as LayerId[]).filter((id) => !ANY_WORLD.includes(id))];
 
 /**
- * The layers a picture of a world really has. On another world none of the Earth's are on, the land is not coloured and the ground
- * is drawn, whatever was chosen: what was chosen is kept as it is, for when the Earth is come back to. The Earth's are as given.
+ * The layers a picture of a world really has. On another world none of the Earth's are on and the land is not coloured, whatever
+ * was chosen: what was chosen is kept as it is, for when the Earth is come back to. The Earth's are as given. The ground is as it
+ * was chosen on any world, as each has a picture of itself from space.
  */
 export function forBody(layers: LayerState, body: Body): LayerState {
   if (!body.bands) return layers;
   const on = { ...layers.on };
   for (const id of EARTH_ONLY) on[id] = false;
-  return { ...layers, on, cover: 'none', ground: 'drawn' };
+  return { ...layers, on, cover: 'none' };
 }
 
 /** The land, coast and countries a map is drawn from: the coarse ones the app starts with, or finer ones fetched for a close look or an export. */

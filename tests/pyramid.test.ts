@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { levelFor, parent, tileBounds, tilesCovering, tileUrl } from '../src/satellite/pyramid';
+import { levelFor, parent, tileBounds, tilesCovering, tilesOf, tileUrl } from '../src/satellite/pyramid';
 
 test('a level is the coarsest that is fine enough', () => {
   expect(levelFor(1000 / 360, 3)).toBe(0);
@@ -16,7 +16,9 @@ test('tiles are addressed from the north-west', () => {
   expect(tileBounds({ z: 3, x: 15, y: 7 })).toEqual({ lon: 157.5, lat: -67.5, span: 22.5 });
   expect(parent({ z: 3, x: 15, y: 7 })).toEqual({ z: 2, x: 7, y: 3 });
   expect(parent({ z: 0, x: 1, y: 0 })).toBeNull();
-  expect(tileUrl({ z: 3, x: 5, y: 2 }, './')).toBe('./satellite/3/5_2.jpg');
+  // Each world's are in a folder of its own.
+  expect(tilesOf('earth', './')).toBe('./satellite/earth/');
+  expect(tileUrl({ z: 3, x: 5, y: 2 }, tilesOf('mars', './'))).toBe('./satellite/mars/3/5_2.jpg');
 });
 
 test('a cell in the middle of a tile has that tile alone', () => {

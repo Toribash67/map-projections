@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { BODIES, BODY_IDS, type BodyId } from '../src/bodies/body';
 import { legendSections, patchColour, sourcesOf } from '../src/plate/legend';
 import { bodyStyle, mapStyle } from '../src/render/style';
-import { DEFAULT_LAYERS, DEFAULT_MAP_LAYERS, type Corner, type LayerState } from '../src/layers/layers';
+import { DEFAULT_LAYERS, DEFAULT_MAP_LAYERS, grounded, type Corner, type LayerState } from '../src/layers/layers';
 import { buildPlate, FRAME_MARGIN, paddingFor, settingsLine, titleFor, type Plate, type Rect } from '../src/plate/plate';
 import { compile, stateForStop } from '../src/projections/compile';
 import { computeScreen, mapSize, PADDING } from '../src/screen/screen';
@@ -154,10 +154,19 @@ describe('a picture of another world', () => {
     expect(sourcesOf(DEFAULT_LAYERS, body)).toEqual([body.source]);
   });
 
+  test.each(BANDED)('%s on its picture from space names whose picture it is, and has no legend of heights', (id) => {
+    const body = BODIES[id];
+    const pictured = grounded({ ...DEFAULT_LAYERS, ground: 'satellite' });
+    expect(sourcesOf(pictured, body)).toEqual([body.picture.credit]);
+    expect(legendSections(pictured, body)).toEqual([]);
+    // The Earth names its picture after Natural Earth, whose coast is on it still.
+    expect(sourcesOf(pictured, BODIES.earth)).toEqual(['Natural Earth', 'NASA Blue Marble']);
+  });
+
   test('its legend has nothing of the Earth, whatever is switched on', () => {
     const every = { ...DEFAULT_LAYERS, cover: 'biomes' as const, on: Object.fromEntries(Object.keys(DEFAULT_LAYERS.on).map((id) => [id, true])) as LayerState['on'] };
     expect(legendSections(every, BODIES.mars).map((section) => section.title)).toEqual(['Height']);
-    expect(sourcesOf({ ...every, ground: 'satellite' }, BODIES.mars)).toEqual(['NASA MOLA, Mars Global Surveyor']);
+    expect(sourcesOf(every, BODIES.mars)).toEqual(['NASA MOLA, Mars Global Surveyor']);
   });
 
   test('a picture of another world is titled with its name where the title was left alone', () => {

@@ -1,4 +1,5 @@
 import type { App } from '../app';
+import { BODIES } from '../bodies/body';
 import { PictureMaker, pictureBlob, type Picture } from '../export/picture';
 import { exportName, ExportTooLarge, groundOf, lineScaleOf, onMapStyle, pictureOf } from '../export/render';
 import { isEdited, labelAt, NO_EDITS, withMove, withRemoved, type LabelEdits } from '../labels/move';
@@ -22,9 +23,9 @@ const EXPORT = 'Export the map as a picture or a drawing, with rivers, names and
 const NOT_AT_REST = 'The map is moving: it can be exported when it is at rest';
 const TOO_LARGE = 'Too large for this browser. Try a smaller size, or SVG.';
 const FAILED = 'The picture could not be made. Try a smaller size, or less detail.';
-// The Earth's picture could not be had, and the map is drawn as it would be without it.
-const NO_TILES = 'The picture of the Earth could not be fetched. The map is drawn in its place.';
-const NO_WARP = 'The picture of the Earth could not be drawn. The map is drawn in its place.';
+// A world's picture from space could not be had, and the map is drawn as it would be without it.
+const noTiles = (world: string): string => `The picture of ${world} could not be fetched. The map is drawn in its place.`;
+const noWarp = (world: string): string => `The picture of ${world} could not be drawn. The map is drawn in its place.`;
 
 // The room (CSS pixels) left round the picture where it is fitted to the window.
 const MARGIN = 28;
@@ -217,7 +218,7 @@ export function createExportView(
           // What draws it may have been taken away and can be had again: once more.
           if (name === 'NoWebGL' && tries === 1) continue;
           if (name !== 'NoWebGL' && name !== 'NoTiles' && name !== 'MeshTooFine') console.error(error);
-          fell = name === 'NoTiles' ? NO_TILES : NO_WARP;
+          fell = (name === 'NoTiles' ? noTiles : noWarp)(BODIES[snap.body].said);
           fallen = { key, said: fell };
           picture = await maker.make(pictureOf(map, drawn), opts, edits);
           break;
@@ -225,7 +226,7 @@ export function createExportView(
       }
       side.notice(fell);
       const { ground } = picture.exported;
-      side.soft(ground ? softText(ground.soft, ground.missed, opts.format === 'svg' ? ground.canvas.width : undefined) : null);
+      side.soft(ground ? softText(ground.soft, ground.missed, BODIES[snap.body].said, opts.format === 'svg' ? ground.canvas.width : undefined) : null);
     } catch (error) {
       side.notice(error instanceof ExportTooLarge ? TOO_LARGE : FAILED);
       if (!(error instanceof ExportTooLarge)) console.error(error);

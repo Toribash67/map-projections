@@ -411,7 +411,8 @@ describe('the layers of another world', () => {
   test('a picture of it has none of the Earth\'s layers, and one of the Earth has all it had', () => {
     const picture = forBody({ ...every, cover: 'biomes', ground: 'satellite' }, mars);
     for (const id of EARTH_ONLY) expect(picture.on[id], id).toBe(false);
-    expect([picture.cover, picture.ground]).toEqual(['none', 'drawn']);
+    // The ground is as it was chosen: Mars has a picture of itself from space, as the Earth has.
+    expect([picture.cover, picture.ground]).toEqual(['none', 'satellite']);
     expect([picture.on.height, picture.on.graticule, picture.on.legend, picture.on.titleBox, picture.on.frame, picture.on.degrees]).toEqual([true, true, true, true, true, true]);
     expect(forBody(every, BODIES.earth)).toBe(every);
   });
@@ -429,9 +430,18 @@ describe('a picture of a world', () => {
   const print = { ...DEFAULT_PRINT, ground: 'satellite' as const, cover: 'height' as const, on: { ...DEFAULT_PRINT.on, rivers: true } };
 
   test('of another world has none of the Earth\'s layers, whatever was chosen for the Earth, and what was chosen is not changed', () => {
-    const snap = pictureOf({ ...map, body: 'mars' }, print);
+    const snap = pictureOf({ ...map, body: 'mars' }, { ...print, ground: 'drawn' });
     expect([snap.body, snap.layers.ground, snap.layers.cover, snap.layers.on.rivers, snap.layers.on.land, snap.layers.on.height]).toEqual(['mars', 'drawn', 'none', false, false, true]);
     expect([print.ground, print.cover, print.on.rivers]).toEqual(['satellite', 'height', true]);
+  });
+
+  test('of another world on its picture from space has that for its ground, and its bands of height are not drawn on it', () => {
+    const snap = pictureOf({ ...map, body: 'mars' }, print);
+    expect([snap.body, snap.layers.ground, snap.layers.cover, snap.layers.on.height, snap.layers.on.graticule]).toEqual(['mars', 'satellite', 'none', false, true]);
+    const scene = sceneLayers(snap.layers, [compiled('mollweide')], NONE, { ...COARSE, bands: [{ type: 'MultiPolygon', coordinates: [] } as GeoJSON.MultiPolygon] }, BODIES.mars);
+    expect(Object.keys(scene).filter((name) => name.startsWith('band'))).toEqual([]);
+    // What was chosen is kept, for when the ground is drawn again.
+    expect(DEFAULT_MAP_LAYERS.on.height).toBe(true);
   });
 
   test('of the Earth is as its ground leaves it', () => {

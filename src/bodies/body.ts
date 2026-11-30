@@ -1,5 +1,6 @@
 // A world the maps can be of. The Earth is one, drawn from its land, coast and countries as it always was; another is drawn in bands
-// of height, and is all here but its bands: adding one is a description here, a recipe in `scripts/bodies.mjs`, and its files.
+// of height, and is all here but its bands and its picture: adding one is a description here, a recipe in `scripts/bodies.mjs` and
+// one in `scripts/satellite.mjs`, and their files.
 //
 // It is a body in code, as `World` is already the Earth's extra data (`src/data/world.ts`). On screen it is a world.
 
@@ -13,6 +14,8 @@ export type BodyId = (typeof BODY_IDS)[number];
 export interface Body {
   id: BodyId;
   name: string;
+  /** Its name as a sentence has it: "the Earth", "Mars". */
+  said: string;
   /** Its mean radius, which distances on it are measured by: it is a sphere here, as the Earth is. */
   radiusKm: number;
   /** The tilt of its axis in degrees, which its tropics and polar circles are from. */
@@ -23,12 +26,21 @@ export interface Body {
   lines: { graticule: string; reference: string; standard: string } | null;
   /** Whose data its ground is, for a picture's line of sources. */
   source: string;
+  /**
+   * Its picture from space, which a picture for export can lie on in place of its ground as it is drawn (see `src/satellite`): whose
+   * it is, for the line of sources, and what the choice of it says of itself.
+   */
+  picture: { credit: string; tip: string };
 }
+
+// What a world's picture takes the place of, where the world is drawn in bands.
+const FOR_HEIGHTS = 'in place of its heights as they are drawn';
 
 export const BODIES: Record<BodyId, Body> = {
   mercury: {
     id: 'mercury',
     name: 'Mercury',
+    said: 'Mercury',
     radiusKm: 2439.7,
     tilt: 0.03,
     // Measured from a sphere of 2,439.4 km, as MESSENGER's grid has it.
@@ -37,10 +49,12 @@ export const BODIES: Record<BodyId, Body> = {
     // on the palest ground and, being darker still, on the lowest.
     lines: { graticule: 'rgba(40, 28, 20, 0.22)', reference: '#4a4138', standard: '#2e2822' },
     source: 'NASA MESSENGER, USGS',
+    picture: { credit: 'NASA MESSENGER, JHU APL, Carnegie Institution', tip: `A picture of Mercury from space, from the cameras of NASA's MESSENGER, ${FOR_HEIGHTS}` },
   },
   venus: {
     id: 'venus',
     name: 'Venus',
+    said: 'Venus',
     radiusKm: 6051.8,
     // Its axis is upside down, 177.36° from its orbit's: 2.64° from upright.
     tilt: 2.64,
@@ -51,11 +65,27 @@ export const BODIES: Record<BodyId, Body> = {
     // rings the top.
     lines: { graticule: 'rgba(60, 40, 30, 0.18)', reference: '#8a5a1e', standard: '#5e3a12' },
     source: 'NASA Magellan, with Pioneer Venus and Venera, USGS',
+    // Its ground is under cloud, and no camera has seen it from above: the picture is of radar, in a colour that was given to it.
+    picture: {
+      credit: 'NASA Magellan radar, in synthetic colour, USGS',
+      tip: `Venus as the radar of NASA's Magellan saw it through its clouds, in a colour given to it to look as its ground does, ${FOR_HEIGHTS}. No camera has seen its ground from space`,
+    },
   },
-  earth: { id: 'earth', name: 'Earth', radiusKm: 6371, tilt: 23.44, bands: null, lines: null, source: 'Natural Earth' },
+  earth: {
+    id: 'earth',
+    name: 'Earth',
+    said: 'the Earth',
+    radiusKm: 6371,
+    tilt: 23.44,
+    bands: null,
+    lines: null,
+    source: 'Natural Earth',
+    picture: { credit: 'NASA Blue Marble', tip: "A picture of the Earth from space, from NASA's Blue Marble, in place of the sea and the land as they are drawn" },
+  },
   moon: {
     id: 'moon',
     name: 'Moon',
+    said: 'the Moon',
     radiusKm: 1737.4,
     tilt: 1.54,
     // Measured from a sphere of 1,737.4 km, as LOLA's grid has it.
@@ -63,10 +93,12 @@ export const BODIES: Record<BodyId, Body> = {
     // Grey ground from dark seas to pale highlands: the lines are dark greys, which show on the palest and, being darker still, on the lowest.
     lines: { graticule: 'rgba(60, 40, 30, 0.18)', reference: '#5c5a56', standard: '#3b3a37' },
     source: 'NASA LOLA, Lunar Reconnaissance Orbiter',
+    picture: { credit: 'NASA LROC, Arizona State University', tip: `A picture of the Moon from space, from the camera of NASA's Lunar Reconnaissance Orbiter, ${FOR_HEIGHTS}` },
   },
   mars: {
     id: 'mars',
     name: 'Mars',
+    said: 'Mars',
     radiusKm: 3389.5,
     tilt: 25.19,
     // Measured from the areoid, as MOLA's grid has it. The highest is near white on purpose: only the tops of the great volcanoes reach it.
@@ -74,6 +106,7 @@ export const BODIES: Record<BodyId, Body> = {
     // A theme's lines are chosen against its own land and sea, and a faint white one would vanish on these lowlands: so they are dark tones of the world.
     lines: { graticule: 'rgba(60, 40, 30, 0.18)', reference: '#7d4a33', standard: '#5a2f22' },
     source: 'NASA MOLA, Mars Global Surveyor',
+    picture: { credit: 'NASA Viking, USGS', tip: `A picture of Mars from space, from NASA's Viking orbiters, ${FOR_HEIGHTS}` },
   },
 };
 

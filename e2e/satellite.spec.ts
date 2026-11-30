@@ -21,8 +21,8 @@ const at = (page: Page, place: Place): Promise<number[] | null> =>
 const pixel = (page: Page, x: number, y: number): Promise<number[]> =>
   page.evaluate(([x, y]) => [...((window as any).__export.picture.exported.ground.canvas as HTMLCanvasElement).getContext('2d')!.getImageData(x!, y!, 1, 1).data], [x, y]);
 
-// A tile of the Earth's picture, as it is asked for: a file by its level, column and row. (The app's own code is under a folder of the same name.)
-const TILE = /\/satellite\/\d+\/\d+_\d+\.jpg$/;
+// A tile of the Earth's picture, as it is asked for: a file by its level, column and row, in the Earth's folder. (The app's own code is under a folder of the same name.)
+const TILE = /\/satellite\/earth\/\d+\/\d+_\d+\.jpg$/;
 const SAHARA: Place = [10, 23];
 const PACIFIC: Place = [-140, 0];
 const GREENLAND: Place = [-40, 75];
@@ -276,7 +276,7 @@ test('a picture that is drawn fetches no tile, and one of the Earth fetches only
   await ground(page, 'Satellite');
   expect(tiles.length).toBeGreaterThan(0);
   // A picture the size of the window is drawn from the coarse levels: none of the finest is asked for.
-  expect(tiles.filter((path) => path.includes('/satellite/3/'))).toEqual([]);
+  expect(tiles.filter((path) => path.includes('/satellite/earth/3/'))).toEqual([]);
 });
 
 const softLine = (page: Page) => side(page).locator('.export-soft');
@@ -365,13 +365,13 @@ test('with every tile refused the map is drawn in the picture\'s place, says so,
 });
 
 test('with the finer tiles refused the picture is made of the coarser, and says how many did not come', async ({ page }) => {
-  await page.route(/\/satellite\/[23]\/\d+_\d+\.jpg$/, (route) => route.abort());
+  await page.route(/\/satellite\/earth\/[23]\/\d+_\d+\.jpg$/, (route) => route.abort());
   await onSatellite(page, 'robinson');
   await side(page).getByRole('combobox', { name: 'Size' }).selectOption({ label: '4K' });
   await pictured(page);
   const sahara = await at(page, SAHARA);
   expect(sahara && sandy(sahara), `Sahara ${sahara}`).toBe(true);
-  await expect(softLine(page)).toHaveText(/\d+ tiles of the Earth's picture could not be fetched, and it is coarser where they are\.$/);
+  await expect(softLine(page)).toHaveText(/\d+ tiles of the picture of the Earth could not be fetched, and it is coarser where they are\.$/);
   await expect(noticeLine(page)).toBeHidden();
 });
 
@@ -483,7 +483,7 @@ test('a block drawn from many tiles, of every level, is the Earth all over', asy
   await side(page).getByRole('spinbutton', { name: 'Width in pixels' }).fill('2048');
   await pictured(page);
   expect(tiles.size).toBeGreaterThan(40);
-  for (const level of [1, 2, 3]) expect([...tiles].some((path) => path.includes(`/satellite/${level}/`)), `level ${level}`).toBe(true);
+  for (const level of [1, 2, 3]) expect([...tiles].some((path) => path.includes(`/satellite/earth/${level}/`)), `level ${level}`).toBe(true);
   expect(await page.evaluate(() => (window as any).__export.picture.exported.ground.missed)).toBe(0);
   const places: [string, Place, (c: number[]) => boolean][] = [
     ['Sahara', SAHARA, sandy], ['Pacific', PACIFIC, watery], ['Greenland', GREENLAND, icy], ['Antarctica', [60, -80], icy],

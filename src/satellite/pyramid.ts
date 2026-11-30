@@ -1,7 +1,7 @@
 import type { LonLat } from '../projections/types';
 
 /**
- * The Earth from space is kept as a pyramid of tiles on a sheet of longitude and latitude. Level 0 is 1,024 pixels across the
+ * A world from space is kept as a pyramid of tiles on a sheet of longitude and latitude, each world's in a folder of its own. Level 0 is 1,024 pixels across the
  * world and each level doubles it: level `z` has `2 * 2^z` columns and `2^z` rows of tiles, counted from the north-west.
  */
 export type Tile = { z: number; x: number; y: number };
@@ -32,8 +32,11 @@ export function levelFor(density: number, finest: number): number {
 /** The tile of the level above that holds this one, or null at the top. */
 export const parent = ({ z, x, y }: Tile): Tile | null => (z === 0 ? null : { z: z - 1, x: x >> 1, y: y >> 1 });
 
-/** Where a tile's file is, under `base`. */
-export const tileUrl = ({ z, x, y }: Tile, base: string): string => `${base}satellite/${z}/${x}_${y}.jpg`;
+/** Where the tiles of a world's picture are, under the site's own address. */
+export const tilesOf = (body: string, site: string): string => `${site}satellite/${body}/`;
+
+/** Where a tile's file is, under `base`, which is where its world's tiles are. */
+export const tileUrl = ({ z, x, y }: Tile, base: string): string => `${base}${z}/${x}_${y}.jpg`;
 
 // By how much a cell's reach is widened, in degrees, so that one that ends on a tile's edge has the tile beyond it too.
 const EDGE = 1e-9;

@@ -6,7 +6,7 @@ import { CORNERS, COVER_NAMES, COVERS, DETAIL_NAMES, EARTH_ONLY, GROUND_NAMES, G
 import { titleFor } from '../plate/plate';
 import { el } from './dom';
 import { icon } from './icons';
-import { createColourControls, createMapLayerControls, tickRow, UNDER_PICTURE, type Controls } from './layerControls';
+import { createColourControls, createMapLayerControls, tickRow, underPicture, type Controls } from './layerControls';
 import { tip } from './tooltip';
 
 // What can be done to a name on the picture, which nothing on the picture says.
@@ -35,7 +35,7 @@ const TIPS: Record<PrintLayerId, string> = {
 };
 const LETTERING: [PrintLayerId, string][] = [['countryNames', 'Country names'], ['seaNames', 'Sea names'], ['regionNames', 'Ranges and deserts'], ['capitals', 'Capitals'], ['cities', 'Cities'], ['peaks', 'Peaks'], ['degrees', 'Degrees']];
 const PLATE: [PrintLayerId, string][] = [['frame', 'Frame'], ['titleBox', 'Title box']];
-const GROUND_TIPS: Record<Ground, string> = { drawn: 'The map as it is drawn', satellite: "A picture of the Earth from space, from NASA's Blue Marble, in place of the sea and the land as they are drawn" };
+const DRAWN_TIP = 'The map as it is drawn';
 const NO_WEBGL = 'This browser cannot draw it: it has no WebGL 2';
 const COVER_TIP = 'What the land is coloured by: as the map has it, by its height in six steps, by its biome, or by its climate after Köppen. A legend says which colour is which';
 const CORNER_NAMES: Record<Corner, string> = { tl: 'Top left', tm: 'Top middle', tr: 'Top right', ml: 'Middle left', mm: 'Centre', mr: 'Middle right', bl: 'Bottom left', bm: 'Bottom middle', br: 'Bottom right' };
@@ -122,7 +122,7 @@ export interface ExportSide {
   choices(snap: Snapshot): ExportOptions;
   /** Says that something went wrong, or with null that nothing has. */
   notice(text: string | null): void;
-  /** Says, beside the choice of ground, how the Earth's picture falls short of the export, or with null that it does not. */
+  /** Says, beside the choice of ground, how the world's picture from space falls short of the export, or with null that it does not. */
   soft(text: string | null): void;
 }
 
@@ -154,13 +154,13 @@ export function createExportSide(app: App, host: ExportHost): ExportSide {
   };
 
   // The map's own layers, as the Layers panel has them.
-  // What the picture really lies on: the Earth only where it was chosen and can be drawn.
-  const onEarth = (): boolean => host.print.ground === 'satellite' && host.canSatellite && BODIES[app.body].bands === null;
-  const layers = createMapLayerControls(app, onEarth);
+  // What the picture really lies on: its world from space only where that was chosen and can be drawn.
+  const pictured = (): boolean => host.print.ground === 'satellite' && host.canSatellite;
+  const layers = createMapLayerControls(app, pictured);
 
   // Land and sea: what the picture lies on, what the land is coloured by, and the finer layers.
   const detailList = el('div', 'layer-list');
-  const ground = choice<Ground>('Ground', GROUNDS.map((id): [Ground, string, string] => [id, GROUND_NAMES[id], GROUND_TIPS[id]]), host.print.ground, () => host.setPrint({ ground: ground.value }));
+  const ground = choice<Ground>('Ground', GROUNDS.map((id): [Ground, string, string] => [id, GROUND_NAMES[id], id === 'drawn' ? DRAWN_TIP : BODIES[app.body].picture.tip]), host.print.ground, () => host.setPrint({ ground: ground.value }));
   const soft = el('p', 'export-soft');
   soft.setAttribute('role', 'status');
   soft.hidden = true;
@@ -370,9 +370,9 @@ export function createExportSide(app: App, host: ExportHost): ExportSide {
     const graticule = app.layers.on.graticule;
     const world = BODIES[app.body];
     const earthly = world.bands === null;
-    // What is the Earth's alone is not offered on another world: its layers, what its picture lies on, what colours its land, and
-    // how small its names may be. What was chosen of them is kept as it is, for the Earth.
-    ground.el.hidden = coverRow.hidden = smallestRow.hidden = !earthly;
+    // What is the Earth's alone is not offered on another world: its layers, what colours its land, and how small its names may
+    // be. What was chosen of them is kept as it is, for the Earth. What a picture lies on is chosen on any world.
+    coverRow.hidden = smallestRow.hidden = !earthly;
     for (const [id, { row, input, disable }] of boxes) {
       row.hidden = !earthly && EARTH_ONLY.includes(id);
       input.checked = print.on[id];
@@ -383,17 +383,17 @@ export function createExportSide(app: App, host: ExportHost): ExportSide {
     weightValue.textContent = `× ${print.lineWeight}`;
     weight.setAttribute('aria-valuetext', `${print.lineWeight} times`);
     cover.value = print.cover;
-    ground.value = onEarth() ? 'satellite' : 'drawn';
-    // Where the Earth cannot be drawn it cannot be chosen, and says why.
+    ground.value = pictured() ? 'satellite' : 'drawn';
+    // The choice says which picture it is, of the world that is shown. Where it cannot be drawn it cannot be chosen, and says why.
     const satellite = ground.input('satellite');
     satellite.disabled = !host.canSatellite;
     satellite.parentElement!.classList.toggle('disabled', satellite.disabled);
-    if (satellite.disabled) satellite.parentElement!.setAttribute('aria-description', NO_WEBGL);
-    // What the Earth's picture takes the place of stays as it was chosen, and cannot be switched while the picture is there.
-    for (const id of UNDER_GROUND) boxes.get(id as PrintLayerId)?.disable(onEarth() ? UNDER_PICTURE : null);
-    cover.disabled = onEarth();
+    satellite.parentElement!.setAttribute('aria-description', satellite.disabled ? NO_WEBGL : world.picture.tip);
+    // What the world's picture takes the place of stays as it was chosen, and cannot be switched while the picture is there.
+    for (const id of UNDER_GROUND) boxes.get(id as PrintLayerId)?.disable(pictured() ? underPicture(world) : null);
+    cover.disabled = pictured();
     coverRow.classList.toggle('disabled', cover.disabled);
-    coverRow.setAttribute('aria-description', cover.disabled ? UNDER_PICTURE : COVER_TIP);
+    coverRow.setAttribute('aria-description', cover.disabled ? underPicture(world) : COVER_TIP);
     const named = print.on.countryNames || print.on.seaNames || print.on.regionNames || print.on.capitals || print.on.cities || print.on.peaks;
     smallest.disabled = !named;
     smallest.value = String(print.smallestName);

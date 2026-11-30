@@ -242,3 +242,6 @@ the picture is made again once; if that fails, the ground is Drawn and the view 
   With a server that may be slow (phase two) it should.
 - **The legend is in the page's colours**, as it is on the page, while what it explains is
   in the colour for over the picture. Its shapes say which is which.
+- **Every world has such a picture now**, in tiles of its own: the Earth's are in
+  `public/satellite/earth/`, and the Moon's, Mars's, Mercury's and Venus's beside them. See
+  "The photographs of part three" in `2026-11-29-other-worlds-design.md`.

@@ -50,9 +50,9 @@ export class PictureMaker {
     return this.placeKey(snap, opts) + JSON.stringify([snap.body, opts.detail, cut, ground, cover, graticuleStep, graticuleUnder]);
   }
 
-  /** Everything the Earth's picture depends on: where the map goes, and whether it is for a picture in pixels or for a drawing, which carries one of its own size. */
+  /** Everything a world's picture from space depends on: which world, where the map goes, and whether it is for a picture in pixels or for a drawing, which carries one of its own size. */
   groundKey(snap: Snapshot, opts: ExportOptions): string {
-    return this.placeKey(snap, opts) + (opts.format === 'svg' ? 'svg' : '');
+    return this.placeKey(snap, opts) + snap.body + (opts.format === 'svg' ? 'svg' : '');
   }
 
   /** Whether the scene of this picture is here already, so that making it takes no time to speak of. */
@@ -79,7 +79,7 @@ export class PictureMaker {
     if (this.scene?.key !== this.sceneKey(snap, opts) || this.scene.drawings !== snap.drawings) this.scene = { key: this.sceneKey(snap, opts), drawings: snap.drawings, exported: await exportScene(snap, opts, placed) };
     // A picture that is drawn holds on to no picture of the Earth: one for print is a quarter of a gigabyte.
     if (snap.layers.ground !== 'satellite') this.ground = null;
-    else if (this.ground?.key !== this.groundKey(snap, opts)) this.ground = { key: this.groundKey(snap, opts), ground: await exportGround(placed, groundWidth(opts, placed)) };
+    else if (this.ground?.key !== this.groundKey(snap, opts)) this.ground = { key: this.groundKey(snap, opts), ground: await exportGround(placed, snap.body, groundWidth(opts, placed)) };
     const ground = this.ground?.ground ?? null;
     // The same scene on the same ground is the same thing, so that whoever paints it knows it has been painted.
     if (this.whole?.scene !== this.scene.exported.scene || this.whole.ground !== ground) this.whole = { ...this.scene.exported, ground };

@@ -400,10 +400,9 @@ test('a picture of Mars has its bands and none of the Earth\'s layers, as PNG an
   await openExport(page);
   const panel = exportPanel(page);
   await panel.getByRole('combobox', { name: 'Detail' }).selectOption('110m');
-  // On the Earth: rivers, the names of countries, and the Earth from space for a ground.
+  // On the Earth: rivers and the names of countries.
   await panel.getByRole('checkbox', { name: 'Rivers', exact: true }).check();
   await panel.getByRole('checkbox', { name: 'Country names', exact: true }).check();
-  await panel.getByRole('radio', { name: 'Satellite', exact: true }).check();
   await pictured(page);
   // Then Mars, with the export view open.
   await world(page, 'mars');
@@ -435,9 +434,10 @@ test('a picture of Mars has its bands and none of the Earth\'s layers, as PNG an
   expect(svg).not.toContain('<g id="rivers');
   expect(svg).not.toContain('<g id="land"');
 
-  // The panel offers nothing that is the Earth's alone, and no group that would be empty.
+  // The panel offers nothing that is the Earth's alone, and no group that would be empty. What the picture lies on is any world's
+  // to choose (see pictures.spec.ts).
   for (const name of ['Rivers', 'Lakes', 'Sea depth', 'Ice', 'Time zones', 'Country names', 'Land', 'Coastline']) await expect(panel.getByRole('checkbox', { name, exact: true }), name).toBeHidden();
-  await expect(panel.getByRole('radio', { name: 'Satellite', exact: true })).toBeHidden();
+  await expect(panel.getByRole('radio', { name: 'Satellite', exact: true })).toBeVisible();
   await expect(panel.getByRole('combobox', { name: 'Land colours' })).toBeHidden();
   await expect(panel.getByRole('slider', { name: 'Smallest name' })).toBeHidden();
   expect(await panel.locator('details.group').evaluateAll((groups) => groups.filter((group) => !(group as HTMLElement).hidden).map((group) => group.querySelector('summary')!.textContent))).toEqual(['Map', 'Land, sea and lines', 'Lettering', 'Plate', 'Colours']);
@@ -448,9 +448,8 @@ test('a picture of Mars has its bands and none of the Earth\'s layers, as PNG an
   await pictured(page);
   await expect(panel.getByRole('checkbox', { name: 'Rivers', exact: true })).toBeChecked();
   await expect(panel.getByRole('checkbox', { name: 'Country names', exact: true })).toBeChecked();
-  await expect(panel.getByRole('radio', { name: 'Satellite', exact: true })).toBeChecked();
   expect(await panel.locator('details.group').evaluateAll((groups) => groups.filter((group) => !(group as HTMLElement).hidden).length)).toBe(6);
-  expect(await picture(page, '[picture.snap.body, picture.exported.ground !== null]')).toEqual(['earth', true]);
+  expect(await picture(page, '[picture.snap.body, picture.exported.ground]')).toEqual(['earth', null]);
 });
 
 test('with the export view open the world changes with no trip, and the picture is made again', async ({ page }) => {

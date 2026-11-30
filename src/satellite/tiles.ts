@@ -3,10 +3,10 @@ import { parent, tileUrl, type Tile } from './pyramid';
 /** A tile as it was got: its picture, and the tile it is a picture of, which is the one asked for or one above it. */
 export type Got<T> = { image: T; of: Tile };
 
-/** Not one tile of the Earth's picture could be had: not the one asked for, nor any above it. */
+/** Not one tile of a world's picture could be had: not the one asked for, nor any above it. */
 export class NoTiles extends Error {
   constructor() {
-    super('The picture of the Earth could not be fetched');
+    super('The picture of the world could not be fetched');
     this.name = 'NoTiles';
   }
 }
@@ -14,7 +14,7 @@ export class NoTiles extends Error {
 const keyOf = ({ z, x, y }: Tile): string => `${z}/${x}/${y}`;
 
 /**
- * Gets tiles of the Earth's picture, each once however often it is asked for while it is on its way. A tile that does not come is
+ * Gets tiles of a world's picture from where they are, each once however often it is asked for while it is on its way. A tile that does not come is
  * the tile above it, which shows the same place less finely, and so on up; with none at all, `NoTiles`. A tile that did not come
  * is asked for again the next time it is wanted: the network may be back.
  *

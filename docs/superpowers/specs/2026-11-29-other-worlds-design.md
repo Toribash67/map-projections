@@ -3,7 +3,8 @@
 Builds on `2026-11-06-map-projections-design.md`, `2026-11-16-world-layers-design.md` and
 `2026-11-29-satellite-export-design.md`. Where they disagree, this one wins. Status: part
 one (a choice of world, Mars, and the trip) and part two (the Moon, Venus and Mercury)
-built on 2026-11-30; part three not yet. What building it changed is at the end.
+built on 2026-11-30, and of part three each world's photograph, the same day; its names not
+yet. What building it changed is at the end.
 
 Source of the request: the owner, on 2026-11-29: "Since we've added earth satellite, could
 we add other worlds? like the moon, mars, venus, and other bodies in the solar system?";
@@ -170,7 +171,8 @@ Coastline, Country borders or Political colours, and those are not shown *(our c
 In the export view, another world has what the explored map has, with finer bands, a legend
 of its heights, the frame and the title box. Everything that is the Earth's alone (the
 sea's depth, rivers, lakes, ice, biomes, climates, time zones, plates, countries, cities
-and their names, the Satellite ground) is not shown. The title that is offered is the
+and their names) is not shown. The Satellite ground was among these until part three gave
+every world a picture of itself: see "The photographs of part three" at the end. The title that is offered is the
 world's name where it was "The World" *(our call)*.
 
 ## The trip *(owner: "B")*
@@ -530,3 +532,50 @@ ways to show the order the owner chose the row that is flown along.
   Turned back to the world the map is of, the map unfolds from how it is at once, the view
   does not pull back again, and the flight is half as long. A view that goes from rest to
   rest now moves by the same cubic (a smoothstep) where it moved by the morph's own easing.
+
+### The photographs of part three
+
+The owner asked for "satellite images for all worlds", in the export view only, and approved
+the way and the pictures below. The names of a world's craters, mountains and plains, the
+other half of part three, are left for a round of their own *(our call, told to the owner)*.
+
+- **Every world has a picture of itself from space**, and the **Ground** of a picture for
+  export, Drawn or Satellite, is chosen on any world. It is one choice for them all *(our
+  call)*: Satellite chosen on the Earth is Satellite on Mars. A world's description
+  (`src/bodies/body.ts`) has whose its picture is and what the choice says of it.
+- **Which pictures**, all as the USGS publishes them and in the public domain:
+
+  | World | Picture | A pixel | Looks |
+  | --- | --- | --- | --- |
+  | Moon | LROC wide-angle camera, global morphology mosaic, June 2013 (Arizona State University) | 100 m | grey |
+  | Mars | Viking orbiters, colour mosaic, MDIM 2.1 | 232 m | rust and tan |
+  | Mercury | MESSENGER MDIS, global map of reflectance (BDR) | 166 m | grey |
+  | Venus | Magellan radar, C3-MIDR, in synthetic colour | 4,641 m | orange |
+
+  The Moon's asks that its authors be named, and a picture that lies on it names them.
+  Mercury's mosaic in colour is four times as coarse, and was not taken.
+- **Venus's is not a photograph.** Its ground is under cloud, and no camera has seen it from
+  space. The picture is of radar, in a colour the USGS gave it to look as the ground does in
+  the pictures of the Venera landers. The choice and the line of sources say that it is
+  radar. Where Magellan's swaths meet at the poles they show as a star of streaks, and where
+  it did not look the mosaic is flat colour: both are the mosaic's own.
+- **Each world's tiles are in a folder of its own**, `public/satellite/<world>/`, the Earth's
+  with them, in the pyramid the Earth's had: four levels with the site, to 8,192 pixels
+  across the world. Venus's picture is no finer than that. The finer levels of the others
+  wait for the server, as the Earth's do.
+- **The mosaics are never on disk.** Three are four to twelve gigabytes each. They are not
+  compressed, a row to a strip, so `scripts/mosaic.mjs` reads them over the network a few
+  rows at a time and averages them down to the finest level as they come, each pixel the
+  mean of all that lies under it. What comes of that is kept beside the other fetched
+  sources, and the tiles are cut from it as the Earth's are.
+- **On a world drawn in bands the picture takes the place of the bands.** Height stays
+  ticked and cannot be switched while the picture is there, as the Earth's fills cannot. The
+  legend of heights goes, as the picture shows none, and the line of sources names the
+  picture's and not the heights'. The graticule, the circles, the standard lines, the
+  drawings, the frame and the title box are as they were, in the one colour that lines over
+  a picture have.
+- **What is said names the world**: that its picture could not be fetched or drawn, that it
+  is coarser than the export, that it is in the place of a layer. It was "the Earth" in each.
+- **Not on the map as it is explored**, nor on the globes of a trip: the non-goal above
+  stands *(owner: "export view only")*.
+

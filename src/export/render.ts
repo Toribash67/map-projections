@@ -140,17 +140,17 @@ export async function exportScene(snap: Snapshot, opts: ExportOptions, placed: P
 }
 
 /**
- * The Earth from space as the map of an export has it. What draws it is fetched when this is first asked for, with the tiles it is
+ * A world from space as the map of an export has it. What draws it is fetched when this is first asked for, with the tiles it is
  * drawn from: a picture that is drawn has none of it. `across` is how wide it is made, where that is not as wide as the export.
  * Rejects with `NoWebGL`, `NoTiles` or `ExportTooLarge`.
  */
-export async function exportGround(placed: Placed, across = placed.size.width): Promise<GroundPicture> {
-  const [{ buildMesh, softness }, { warp }, { TileSource, loadBitmap }, { BUNDLED }] = await Promise.all([import('../satellite/mesh'), import('../satellite/warp'), import('../satellite/tiles'), import('../satellite/pyramid')]);
+export async function exportGround(placed: Placed, body: BodyId, across = placed.size.width): Promise<GroundPicture> {
+  const [{ buildMesh, softness }, { warp }, { TileSource, loadBitmap }, { BUNDLED, tilesOf }] = await Promise.all([import('../satellite/mesh'), import('../satellite/warp'), import('../satellite/tiles'), import('../satellite/pyramid')]);
   const by = across / placed.size.width;
   const size = { width: Math.round(placed.size.width * by), height: Math.round(placed.size.height * by) };
   // Of what the picture shows, which of a view zoomed in is a small part of the map.
   const mesh = buildMesh({ compiled: placed.member.compiled, screen: scaled(placed.member.screen, by) }, undefined, size);
-  const tiles = new TileSource(loadBitmap, import.meta.env.BASE_URL);
+  const tiles = new TileSource(loadBitmap, tilesOf(body, import.meta.env.BASE_URL));
   const canvas = await warp(mesh, size, tiles, BUNDLED);
   return { canvas, soft: softness(mesh, BUNDLED, size), missed: tiles.missed };
 }
@@ -181,7 +181,7 @@ export const DETAIL_LINES: Record<Detail, number> = { '110m': 1, '50m': 0.75, '1
 /** How many times as wide as on the map every line of a picture is: as the picture is larger, by the detail it has, and by the weight chosen for it. */
 export const lineScaleOf = (snap: Snapshot, opts: ExportOptions, { lineScale }: Placed): number => lineScale * DETAIL_LINES[opts.detail] * snap.layers.lineWeight;
 
-/** The style of what is on the map of a picture: the picture's own, or on a picture of the Earth the one for that. See `overPicture`. */
+/** The style of what is on the map of a picture: the picture's own, or on a picture of its world from space the one for that. See `overPicture`. */
 export const onMapStyle = (snap: Snapshot): Style => (snap.layers.ground === 'satellite' ? overPicture(snap.style) : snap.style);
 
 /** The colour behind the map, or null for none. */
@@ -254,7 +254,7 @@ export async function blobOf(snap: Snapshot, opts: ExportOptions, exported: Expo
 /** The map as a file, worked out from nothing. Rejects with `ExportTooLarge` when the picture cannot be made at this size. */
 export async function exportBlob(snap: Snapshot, opts: ExportOptions): Promise<Blob> {
   const scene = await exportScene(snap, opts);
-  const exported: Exported = snap.layers.ground === 'satellite' ? { ...scene, ground: await exportGround(scene, groundWidth(opts, scene)) } : scene;
+  const exported: Exported = snap.layers.ground === 'satellite' ? { ...scene, ground: await exportGround(scene, snap.body, groundWidth(opts, scene)) } : scene;
   let overlay: Overlay | null = null;
   if (overlayWanted(snap.layers, BODIES[snap.body])) {
     // The typeface first, as the names are fitted by the widths of its letters; and the seas, if they are named. Either may fail

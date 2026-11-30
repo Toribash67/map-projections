@@ -63,12 +63,13 @@ export function legendSections({ on, cover }: LayerState, body: Body = BODIES.ea
 
 /**
  * Whose data a picture is made of, Natural Earth's first: the coast and the countries are always its. Two of the others ask to be
- * named wherever their data is shown, and say so with their licence. Another world's are whose its ground is, alone.
+ * named wherever their data is shown, and say so with their licence. Another world's are whose its ground is, alone: its heights
+ * where it is drawn, and its picture from space where it lies on that, which has none of its heights.
  */
 export function sourcesOf({ on, cover, ground }: LayerState, body: Body = BODIES.earth): string[] {
+  if (body.bands) return [ground === 'satellite' ? body.picture.credit : body.source];
   const sources = [body.source];
-  if (body.bands) return sources;
-  if (ground === 'satellite') sources.push('NASA Blue Marble');
+  if (ground === 'satellite') sources.push(body.picture.credit);
   if (cover === 'height') sources.push('NOAA ETOPO5');
   if (cover === 'biomes') sources.push('RESOLVE Ecoregions 2017 (CC BY 4.0)');
   if (cover === 'climate') sources.push('Beck et al. 2018 (CC BY 4.0)');
