@@ -171,8 +171,13 @@ test('a world that cannot be fetched leaves the map as it was, and says so', asy
   await settle(page);
   await frames(page);
   const sea = await mapPixel(page, CX, CY);
-  await page.evaluate(() => (window as any).__app.setBody('mars', { trip: false }));
-  expect(await app(page, '[app.body, app.wanted, app.bodyNotice]')).toEqual(['earth', 'mars', null]);
+  // As it is asked for, before the fetch has had time to fail: read in the same step as the asking.
+  const asked = await page.evaluate(() => {
+    const a = (window as any).__app;
+    a.setBody('mars', { trip: false });
+    return [a.body, a.wanted, a.bodyNotice];
+  });
+  expect(asked).toEqual(['earth', 'mars', null]);
   await page.waitForFunction(() => (window as any).__app.bodyNotice !== null);
   expect(await app(page, '[app.body, app.wanted, app.bodyNotice]')).toEqual(['earth', 'earth', 'Mars could not be fetched']);
   await frames(page);
