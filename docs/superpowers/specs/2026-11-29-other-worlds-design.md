@@ -315,9 +315,22 @@ Part one, built on 2026-11-30 from `docs/superpowers/plans/2026-11-29-other-worl
   extra data. On screen it is World.
 - **Mars as it was traced**: from MOLA's grid halved to eight cells to a degree, not
   smoothed. The coarse bands have a tolerance of 0.3° and a least area of 2 square degrees,
-  and come to 13,838 points (233 kB); the fine have 0.06° and 0.05, and come to 81,348
+  and come to 13,101 points (221 kB); the fine have 0.06° and 0.05, and come to 80,595
   points (1.4 MB). Both are the plan's first numbers, and met their limits untuned. A
   finer picture has the one fine set, at 1:50m and at 1:10m alike.
+- **The bands are shapes on the sphere, not on the sheet**, which is not how the Earth's
+  heights are traced, and not what the plan said. The plan had them traced as the Earth's
+  are: shapes of the sheet, slit along the date line and opened out along each pole. Those
+  are only ever drawn at rest. A morph cuts on the sphere, along a globe's edge and every
+  seam, and got a slit and a pole's edge wrong: the owner saw the far side of Mars filled
+  dark through a morph from the globe to Mercator. So the grid is traced twice over, side
+  by side, with a row for each pole: what crosses the date line goes on across it, and
+  what covers a pole has a ring round the pole. And no ring crosses itself or another:
+  where the reduction made a thin spike into a bow-tie, whose small loop is wound
+  backwards and reads on the sphere as all but itself, the points it took are put back
+  until the ring is clear. The script refuses to write a band with a crossing in it.
+  The Earth's heights have the same faults in them (28 rings of the coarse set cross
+  themselves) and are left as they are: they are drawn only at rest, within the land.
 - **The lines on Mars**: the reference circles are `#7d4a33` and the standard lines
   `#5a2f22`, with the graticule the trial had. They are the owner's to look at.
 - **The choice of world** is a row of two under the heading of the sidebar, over the

@@ -1,12 +1,14 @@
 import { geoArea, geoContains } from 'd3-geo';
-import { expect, test } from 'vitest';
+import { describe, expect, test } from 'vitest';
 import { bandsNow, loadBands } from '../src/bodies/bands';
 import { BODIES, BODY_IDS, isBody, POINT_LIMIT } from '../src/bodies/body';
 import { buildScene } from '../src/morph/scene';
 import { referenceCircles } from '../src/layers/layers';
 import { bodyStyle, mapStyle, styleOf } from '../src/render/style';
 import { resolvePalette } from '../src/theme/themes';
-import { member } from './sceneSupport';
+import type { Orientation } from '../src/projections/types';
+import { projectPoint } from '../src/screen/screen';
+import { filledAt, member } from './sceneSupport';
 
 test('every world has a name, a size and a tilt, and another world seven levels and eight colours', () => {
   expect(BODY_IDS).toEqual(['earth', 'mars']);
@@ -81,4 +83,99 @@ test('Mars\'s bands are cut on every map without a throw, the most interrupted a
     const scene = buildScene(Object.fromEntries(bands.map((band, i) => [`band${i}`, band])), [m], null, false);
     expect(scene.layers.band0!.length, id).toBeGreaterThan(0);
   }
+});
+
+type Point = [number, number];
+/** Which side of the line from a to b the point c is on: above zero to its left, zero on it. */
+const side = (a: Point, b: Point, c: Point) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+/** Whether two segments cross on the sheet: each has an end to either side of the other. Meeting at an end is not crossing. */
+const cross = (a: Point, b: Point, c: Point, d: Point) => side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0;
+const boxOf = (ring: Point[]) => ring.reduce((box, [x, y]) => [Math.min(box[0]!, x), Math.max(box[1]!, x), Math.min(box[2]!, y), Math.max(box[3]!, y)], [Infinity, -Infinity, Infinity, -Infinity]);
+const apart = (a: number[], b: number[]) => a[1]! < b[0]! || b[1]! < a[0]! || a[3]! < b[2]! || b[3]! < a[2]!;
+/** A ring with longitudes that run on past the date line and do not jump at it, so that it can be read as a line on a sheet. */
+const runOn = (ring: Point[]): Point[] => {
+  let turns = 0;
+  return ring.map(([lon, lat], i) => {
+    if (i > 0) turns -= 360 * Math.round((lon - ring[i - 1]![0]) / 360);
+    return [lon + turns, lat];
+  });
+};
+/** How many times the segments of one ring cross those of another, or of itself, with the other as many whole turns on as `turns`. */
+function crossings(r: Point[], s: Point[], turns = 0): number {
+  let count = 0;
+  for (let i = 0; i + 1 < r.length; i++) {
+    const [a, b] = [r[i]!, r[i + 1]!];
+    const box = boxOf([a, b]);
+    for (let j = r === s && turns === 0 ? i + 2 : 0; j + 1 < s.length; j++) {
+      const [c, d]: [Point, Point] = [[s[j]![0] + turns, s[j]![1]], [s[j + 1]![0] + turns, s[j + 1]![1]]];
+      if (!apart(box, boxOf([c, d])) && cross(a, b, c, d)) count++;
+    }
+  }
+  return count;
+}
+const TURNS = [-720, -360, 0, 360, 720];
+
+test('no ring of a band crosses itself or another ring of its band: a loop wound backwards reads on the sphere as all but itself', async () => {
+  for (const detail of ['coarse', 'fine'] as const) {
+    const bands = await loadBands('mars', detail);
+    bands.forEach((band, level) => {
+      const rings = (band.coordinates.flat() as Point[][]).map(runOn);
+      const boxes = rings.map(boxOf);
+      expect(rings.filter((ring) => crossings(ring, ring) > 0).length, `${detail} band ${level}: rings that cross themselves`).toBe(0);
+      let pairs = 0;
+      for (let i = 0; i < rings.length; i++) {
+        for (let j = i + 1; j < rings.length; j++) {
+          for (const turns of TURNS) {
+            const moved = [boxes[j]![0]! + turns, boxes[j]![1]! + turns, boxes[j]![2]!, boxes[j]![3]!];
+            if (!apart(boxes[i]!, moved) && crossings(rings[i]!, rings[j]!, turns) > 0) pairs++;
+          }
+        }
+      }
+      expect(pairs, `${detail} band ${level}: pairs of rings that cross`).toBe(0);
+    });
+  }
+});
+
+test('a band is a shape on the sphere and not on the sheet: none has an edge along the date line, or a point on a pole', async () => {
+  // A shape of the sheet is slit along the date line and opened out along each pole. The cuts of a morph are made on the sphere,
+  // where the slit has no width and the edge along a pole is one point many times, and they go wrong there.
+  for (const detail of ['coarse', 'fine'] as const) {
+    for (const band of await loadBands('mars', detail)) {
+      for (const ring of band.coordinates.flat()) {
+        expect(ring[0], detail).toEqual(ring.at(-1));
+        ring.forEach(([lon, lat], i) => {
+          expect(Math.abs(lat!), `${detail}: ${lon}, ${lat}`).toBeLessThan(90);
+          if (i > 0 && Math.abs(lon!) === 180) expect(Math.abs(ring[i - 1]![0]!), `${detail}: ${lon}, ${lat}`).not.toBe(180);
+        });
+      }
+    }
+  }
+});
+
+test('the poles of Mars are in the bands their heights put them in: the north in the lowest two, and the south in the lowest five', async () => {
+  const bands = await loadBands('mars', 'coarse');
+  expect(bands.map((band) => geoContains(band, [0, 89.5]))).toEqual([true, true, false, false, false, false, false]);
+  expect(bands.map((band) => geoContains(band, [0, -89.5]))).toEqual([true, true, true, true, true, false, false]);
+  // And a band that crosses the date line is there on both sides of it: the highlands south of Elysium.
+  expect([geoContains(bands[2]!, [179.5, -30]), geoContains(bands[2]!, [-179.5, -30])]).toEqual([true, true]);
+});
+
+describe('in a morph from the globe, each band of Mars is drawn where the band is, and nowhere else', () => {
+  // A band's piece that the cut gets inside out fills the far side of the globe, or the whole map, until the map is at rest.
+  const cases: { name: string; globe: Partial<Orientation>; to: string; places: Point[] }[] = [
+    // A ring that crossed itself where the globe's edge cut it: the side of Mars that a globe centred on 0 degrees does not show.
+    { name: 'to Mercator from a globe on the equator', globe: { lon: 0, lat: 0 }, to: 'mercator', places: [[-160, 20], [150, 40], [120, 45], [170, -30], [-120, -60], [100, 10], [-134, 18.5], [-112, 1], [147, 25]] },
+    // A band over the north pole that ran beside the pole and the date line, cut by a seam through the pole.
+    { name: 'to Robinson from a globe over Tharsis', globe: { lon: -120, lat: 35 }, to: 'robinson', places: [[130.37, 33.41], [90.37, 13.41], [50.37, -46.59], [-90, 20], [-134, 18.5], [70, -42], [0, 60]] },
+  ];
+  test.each(cases)('$name', async ({ globe, to, places }) => {
+    const bands = await loadBands('mars', 'coarse');
+    const [from, flat] = [member('globe', globe), member(to, { lon: globe.lon, lat: 0 })];
+    const scene = buildScene(Object.fromEntries(bands.map((band, i) => [`band${i}`, band])), [from], flat, false);
+    for (const place of places) {
+      const [x, y] = projectPoint(flat.compiled, flat.screen, place);
+      const drawn = bands.map((_, i) => filledAt(scene.layers[`band${i}`]!, (piece) => piece.dst, x, y));
+      expect(drawn, `at ${place}`).toEqual(bands.map((band) => geoContains(band, place)));
+    }
+  });
 });
