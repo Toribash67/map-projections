@@ -281,7 +281,8 @@ for (const width of [1260, 400]) {
     await open(page);
     await expect(worlds(page).getByRole('radio')).toHaveCount(5);
     const cells = await page.locator('.world').evaluateAll((els) => els.map((el) => { const box = el.getBoundingClientRect(); return { name: el.textContent, top: Math.round(box.top), left: box.left, right: box.right, cut: el.scrollWidth > el.clientWidth }; }));
-    expect(cells.map((cell) => cell.name)).toEqual(['Earth', 'Mars', 'Moon', 'Venus', 'Mercury']);
+    // Outwards from the Sun, the Moon after the Earth: the row a trip flies along.
+    expect(cells.map((cell) => cell.name)).toEqual(['Mercury', 'Venus', 'Earth', 'Moon', 'Mars']);
     expect(cells.filter((cell) => cell.cut)).toEqual([]);
     const rows = [...new Set(cells.map((cell) => cell.top))];
     expect(rows.map((top) => cells.filter((cell) => cell.top === top).length)).toEqual([3, 2]);
@@ -300,7 +301,7 @@ test('an arrow key goes through the five worlds and round to the first', async (
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await open(page);
   await worlds(page).getByRole('radio', { name: 'Earth' }).focus();
-  for (const id of ['mars', 'moon', 'venus', 'mercury', 'earth']) {
+  for (const id of ['moon', 'mars', 'mercury', 'venus', 'earth']) {
     await page.keyboard.press('ArrowRight');
     await page.waitForFunction((id) => (window as any).__app.body === id, id);
     await expect(page.locator(`[data-world="${id}"] input`)).toBeChecked();

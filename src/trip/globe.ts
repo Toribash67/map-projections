@@ -5,10 +5,10 @@ import { drawScene } from '../render/draw';
 import { mix, type Style } from '../render/style';
 import type { Viewport } from '../screen/screen';
 import { indicatrixStep, type Member } from '../tissot/indicatrix';
-import { placed, SPACE, STARS } from './flight';
+import { placed, SPACE, STARS, type Path } from './flight';
 
 /**
- * What a trip between two worlds paints that is not the map: the sky, and the two globes that are flown between. The globes are
+ * What a trip between two worlds paints that is not the map: the sky, and the globes of the row that is flown along. The globes are
  * still pictures, made once when the flight begins: a scene is not cut for every frame of it.
  */
 
@@ -71,17 +71,19 @@ export function paintSky(ctx: CanvasRenderingContext2D, viewport: Viewport, back
 }
 
 /**
- * Paints the two worlds `u` of the way across, 0 to 1, each from its picture, as large as the view has it and where the view has
- * it. Each picture is of the whole window with its globe at `disc`, and is drawn whole, so a globe is never stretched.
+ * Paints the worlds of the row `u` of the way across, 0 to 1, each from its picture, as large as the view has it and where the view
+ * has it. Each picture is of the whole window with its globe at `disc`, whatever its size in pixels, and is drawn whole, so a globe
+ * is never stretched. A world with no picture is one the flight never has in sight.
  */
-export function paintFlight(ctx: CanvasRenderingContext2D, pictures: readonly [HTMLCanvasElement, HTMLCanvasElement], disc: Disc, viewport: Viewport, u: number): void {
+export function paintFlight(ctx: CanvasRenderingContext2D, pictures: readonly (HTMLCanvasElement | null)[], path: Path, disc: Disc, viewport: Viewport, u: number): void {
   ctx.globalAlpha = 1;
   ctx.imageSmoothingQuality = 'high';
-  for (const which of [0, 1] as const) {
-    const at = placed(which, u, disc);
+  for (const [which, picture] of pictures.entries()) {
+    if (!picture) continue;
+    const at = placed(path, which, u, disc);
     // Out of the picture altogether.
     if (at.x + at.r < 0 || at.x - at.r > viewport.width) continue;
     const by = at.r / disc.r;
-    ctx.drawImage(pictures[which], at.x - disc.cx * by, at.y - disc.cy * by, viewport.width * by, viewport.height * by);
+    ctx.drawImage(picture, at.x - disc.cx * by, at.y - disc.cy * by, viewport.width * by, viewport.height * by);
   }
 }

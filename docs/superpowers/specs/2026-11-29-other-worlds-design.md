@@ -44,7 +44,10 @@ really known of them: how high their ground is.
 - A photograph of a world on the map as it is explored. It stays in export, as the Earth's
   does.
 - The Earth in bands of height on the map as it is explored. It is drawn as it is now.
-- True relative sizes in the trip. Both worlds are shown as large as each other.
+- True distances between the worlds in the trip. Their sizes beside each other are true, and
+  their order; how far apart they are is made up, as at their true distances no two would be
+  in one picture *(our call, told to the owner)*. This line was "True relative sizes in the
+  trip" until the owner had looked at part two: see the end of "What building it changed".
 - Worlds as ellipsoids. Each is a sphere, as the Earth is in this app.
 
 ## Anti-goals
@@ -175,9 +178,10 @@ world's name where it was "The World" *(our call)*.
 1. **Fold.** The map morphs to the globe, by the morph the app has, keeping where it is
    centred. A zoomed view eases back to the whole map as it folds. Over the second half the
    page darkens to space, with stars.
-2. **Across.** The view pulls back until the globe is small, crosses to the other world,
-   which is as small, and closes in on it. The two globes are still pictures, drawn once.
-   About two seconds.
+2. **Across.** The worlds are in a row, outwards from the Sun with the Moon after the Earth,
+   each at its true size beside the others *(owner, after the look at part two)*. The view
+   pulls back, goes along the row past the worlds between, and closes in on the other. The
+   globes are still pictures, drawn once. About two seconds.
 3. **Unfold.** The other world's globe morphs to the projection that was left, with its
    parameters and its centre. Over the first half the page comes back.
 
@@ -463,8 +467,36 @@ Part two, built on 2026-11-30: the Moon, Venus and Mercury, by the recipe of par
   moon` makes one world. A recipe may be a GeoTIFF (`tiff: true`), and may have `missing` and
   `fill`.
 - **The choice of world is two rows, three over two**: Earth, Mars and the Moon, then Venus
-  and Mercury. A row of five does not fit a sidebar 260 px wide, and part one's row of two
+  and Mercury (since the owner's look: Mercury, Venus and the Earth, then the Moon and Mars). A row of five does not fit a sidebar 260 px wide, and part one's row of two
   was a row of two only for two worlds. It is still one group of radios, in the order of the
   list.
 - **The looks.** Standard lines are not offered on Robinson, so the pictures with both lines
   were taken on Behrmann. No line colour and no recipe was changed after any look.
+
+### After the owner's look at part two
+
+The owner looked at the three worlds in the running app, and asked for one change: the worlds
+in their true sizes beside each other, and in their order, when changing between them. Of two
+ways to show the order the owner chose the row that is flown along.
+
+- **The worlds are listed outwards from the Sun**, the Moon after the Earth it goes round:
+  Mercury, Venus, Earth, Moon, Mars. It is the order of `BODY_IDS`, so of the choice of world
+  and its arrow keys, and of the row a trip flies along. The Earth is still where a first
+  visit starts.
+- **A trip flies along the row** (`src/trip/flight.ts`). Each world's radius is its true one
+  as a share of the largest, and neighbours are three radii of the largest apart from ground
+  to ground, or more in a window so wide that a neighbour would otherwise be in the picture
+  beside a globe at rest. The view goes from the world that is left to the one arrived at,
+  to the left when that is towards the Sun, and the stars drift the other way. At each end
+  the world there is as large as a globe at rest, so the fold and the unfolding are as they
+  were; between, the size goes from one to the other by ratio, pulled back to a fifth half
+  way, or further where that is what it takes for the stretch flown to fit in four fifths of
+  the picture's width. Half way from Mercury to Mars all five are in the picture.
+- **A world that is passed is drawn, and nothing is fetched for it** *(our call, agreed)*. It
+  is drawn from its coarse bands if they have been fetched in this visit, and otherwise as
+  plain ground in the middle one of its colours, with the graticule. The anti-goal stands: a
+  world's data is fetched when it is first chosen. Its picture has half the pixels each way
+  of the two the flight is between, as it is never as large as they are, and a world that is
+  never in the picture has none.
+- **Not changed** *(our calls, agreed)*: how far apart the worlds are is made up; a map at
+  rest fills the window on every world; the flight takes as long whatever its length.

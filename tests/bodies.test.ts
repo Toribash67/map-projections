@@ -32,7 +32,7 @@ const KNOWN: Record<Exclude<BodyId, 'earth'>, { top: Point; floor: Point; shares
 };
 
 test('every world has a name, a size and a tilt, and every world but the Earth seven levels, eight colours and lines of its own', () => {
-  expect(BODY_IDS).toEqual(['earth', 'mars', 'moon', 'venus', 'mercury']);
+  expect(BODY_IDS).toEqual(['mercury', 'venus', 'earth', 'moon', 'mars']);
   expect(Object.keys(BODIES)).toEqual([...BODY_IDS]);
   expect(BODIES.earth).toMatchObject({ name: 'Earth', radiusKm: 6371, tilt: 23.44, bands: null, lines: null });
   for (const id of BODY_IDS) expect(BODIES[id]).toMatchObject({ id, name: expect.stringMatching(/^[A-Z][a-z]+$/), radiusKm: expect.any(Number), source: expect.stringMatching(/\S/) });

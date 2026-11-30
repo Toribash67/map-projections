@@ -43,6 +43,7 @@ const NOTHING: GeoJSON.GeometryCollection = { type: 'GeometryCollection', geomet
 export const NO_DATA: MapData = { land: NOTHING, coast: NOTHING, borders: NOTHING, political: [] };
 
 const bodies = new Map<string, Promise<MapData>>();
+const here = new Map<string, MapData>();
 
 /**
  * What a world is drawn from: the Earth's coarse data or its 50m; another world's bands, coarse for a map that moves or fine for a
@@ -53,12 +54,19 @@ export function loadBodyData(id: BodyId, detail: BandDetail): Promise<MapData> {
   const key = `${id}-${detail}`;
   let data = bodies.get(key);
   if (!data) {
-    data = loadBands(id, detail).then((bands): MapData => ({ ...NO_DATA, bands }));
+    data = loadBands(id, detail).then((bands) => {
+      const come: MapData = { ...NO_DATA, bands };
+      here.set(key, come);
+      return come;
+    });
     bodies.set(key, data);
     data.catch(() => bodies.delete(key));
   }
   return data;
 }
+
+/** What a world is drawn from on a map that moves, if it is here already: the Earth's always is, and another world's once it has been fetched. The same object as `loadBodyData` gives. */
+export const bodyDataNow = (id: BodyId): MapData | null => (id === 'earth' ? COARSE : (here.get(`${id}-coarse`) ?? null));
 
 const WATER = ['rivers', 'lakes', 'depth'] as const;
 const watered = new WeakMap<MapData, { has: string; data: MapData }>();

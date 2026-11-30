@@ -106,9 +106,13 @@ test('from a flat map: it folds into a globe, crosses a dark sky to Mars, and un
   expect(dark(await mapPixel(page, ...SKY))).toBe(true);
   expect(dark(await middle(page))).toBe(false);
   expect(await body(page)).toBe('earth');
-  await page.clock.runFor(ACROSS / 2); // half way: nothing in the middle but the sky, and two small worlds
-  expect(dark(await middle(page))).toBe(true);
-  expect(await worldsInSight(page)).toBe(2);
+  await page.clock.runFor(ACROSS / 2); // half way: small in the sky, the Earth, the Moon that is passed, and Mars, in that order and each at its true size beside the others
+  expect(dark(await mapPixel(page, ...SKY))).toBe(true);
+  const row = await worlds(page);
+  expect(row).toHaveLength(3);
+  expect(row[0]!.width).toBeLessThan(200);
+  expect(Math.abs(row[1]!.width / row[0]!.width - BODIES.moon.radiusKm / BODIES.earth.radiusKm)).toBeLessThan(0.03);
+  expect(Math.abs(row[2]!.width / row[0]!.width - BODIES.mars.radiusKm / BODIES.earth.radiusKm)).toBeLessThan(0.03);
   await page.clock.runFor(ACROSS / 2 + UNFOLD + 50);
   expect(await app(page, '[app.isTravelling, app.body]')).toEqual([false, 'mars']);
   expect(await state(page)).toEqual(before);
@@ -358,16 +362,16 @@ test('the window made smaller half way across: the worlds are round still, and t
   await onMap(page, 'robinson');
   await travel(page, 'mars');
   await page.clock.runFor(FOLD + ACROSS / 2);
-  expect(await worldsInSight(page)).toBe(2);
+  expect(await worldsInSight(page)).toBe(3);
   await page.setViewportSize({ width: 900, height: 420 });
   await expect.poll(() => app(page, 'app.viewport.width')).toBe(640);
   await page.clock.runFor(16);
   const seen = await worlds(page);
-  expect(seen).toHaveLength(2);
+  expect(seen).toHaveLength(3);
   for (const each of seen) expect(Math.abs(each.width - each.height)).toBeLessThanOrEqual(2);
-  // One to each side of the middle of the new window.
+  // The two it flies between, one to each side of the middle of the new window.
   expect(seen[0]!.x + seen[0]!.width).toBeLessThan(320);
-  expect(seen[1]!.x).toBeGreaterThan(320);
+  expect(seen[2]!.x).toBeGreaterThan(320);
   await page.clock.runFor(ACROSS / 2 + UNFOLD + 50);
   expect(await app(page, '[app.isTravelling, app.body]')).toEqual([false, 'mars']);
   // The map's outline is inside the canvas, with its margin.
@@ -431,16 +435,17 @@ test('the Earth chosen again by its radio before Mars has come: the map and the 
 
 test('the arrow keys in the choice of world ask for another during a trip, and a press on the world travelled to ends the trip there', async ({ page }) => {
   await onMap(page, 'robinson');
+  await fetched(page, 'moon');
   await travel(page, 'mars');
   await page.clock.runFor(300);
-  // The radio that was pressed has the keys: an arrow chooses the other world, as it does at any other time.
+  // The radio that was pressed has the keys: an arrow chooses the world before it in the row, as it does at any other time.
   await page.keyboard.press('ArrowLeft');
-  expect(await app(page, '[app.isTravelling, app.body, app.wanted]')).toEqual([true, 'mars', 'earth']);
+  expect(await app(page, '[app.isTravelling, app.body, app.wanted]')).toEqual([true, 'mars', 'moon']);
   await page.clock.runFor(300);
   // A press on the world that is being travelled to is a press like any other: the trip ends at once, there.
-  await page.locator('[data-world="earth"]').click();
-  expect(await app(page, '[app.isTravelling, app.body, app.wanted]')).toEqual([false, 'earth', 'earth']);
-  await expect(page.locator('[data-world="earth"] input')).toBeChecked();
+  await page.locator('[data-world="moon"]').click();
+  expect(await app(page, '[app.isTravelling, app.body, app.wanted]')).toEqual([false, 'moon', 'moon']);
+  await expect(page.locator('[data-world="moon"] input')).toBeChecked();
 });
 
 /** Puts the map on a world with no trip, on the paused clock. */
@@ -451,19 +456,27 @@ async function onWorld(page: Page, id: string) {
 }
 
 // Review Focus 4
-test('from Mars to Venus: it flies from one to the other, and arrives on the same map with nothing of Mars', async ({ page }) => {
+test('from Mars to Venus: it flies from one to the other, towards the Sun and past the Moon and the Earth, and arrives on the same map with nothing of Mars', async ({ page }) => {
   await onMap(page, 'robinson');
   await fetched(page, 'venus');
   await onWorld(page, 'mars');
   const before = await state(page);
   await travel(page, 'venus');
   await page.clock.runFor(FOLD + ACROSS / 2);
-  expect(await worldsInSight(page)).toBe(2);
-  // The world that leaves, on the left, is Mars: the ground in its middle is one of Mars's colours, as the Earth's would not be.
-  const [leaving] = await worlds(page);
+  // Venus, the Earth, the Moon and Mars, from the left: the row is outwards from the Sun, and this flight goes inwards.
+  const row = await worlds(page);
+  expect(row).toHaveLength(4);
   const across = await app<{ height: number }>(page, 'app.viewport');
-  const ground = await mapPixel(page, leaving!.x + leaving!.width / 2, across.height / 2);
+  const groundOf = (world: { x: number; width: number }) => mapPixel(page, world.x + world.width / 2, across.height / 2);
+  // The world that leaves, on the right, is Mars: the ground in its middle is one of Mars's colours, as the Earth's would not be.
+  const ground = await groundOf(row[3]!);
   expect(BODIES.mars.bands!.colours.some((colour) => near(ground, rgb(colour))), `${ground}`).toBe(true);
+  // The Moon has not been fetched, and nothing is fetched for a world that is passed: it is plain ground in the middle one of its colours, at its true size beside the Earth.
+  // Read off the equator, where the graticule has a line; and loosely, as so small a picture blurs the graticule into the ground.
+  const plain = await mapPixel(page, row[2]!.x + row[2]!.width / 2 + 3, across.height / 2 - row[2]!.width / 5);
+  expect(near(plain, rgb(BODIES.moon.bands!.colours[3]!), 12), `${plain}`).toBe(true);
+  expect(Math.abs(row[2]!.width / row[1]!.width - BODIES.moon.radiusKm / BODIES.earth.radiusKm)).toBeLessThan(0.03);
+  expect(await page.evaluate(() => performance.getEntriesByType('resource').some((entry) => /moon-/.test(entry.name)))).toBe(false);
   await page.clock.runFor(ACROSS / 2 + UNFOLD + 50);
   expect(await app(page, '[app.isTravelling, app.body, app.wanted]')).toEqual([false, 'venus', 'venus']);
   expect(await state(page)).toEqual(before);
@@ -477,18 +490,18 @@ test('from Mars to Venus: it flies from one to the other, and arrives on the sam
 // Review Focus 5
 test('three more worlds asked for one after another by an arrow key: each press ends the trip under way on its world, and the map ends on the last', async ({ page }) => {
   await onMap(page, 'robinson');
-  for (const id of ['moon', 'venus', 'mercury']) await fetched(page, id);
+  for (const id of ['moon', 'venus']) await fetched(page, id);
   const before = await state(page);
   await travel(page, 'mars');
   await page.clock.runFor(200);
   // As one press does now: the trip under way ends on the world it was going to, and the next begins from there.
-  for (const [shown, wanted] of [['mars', 'moon'], ['moon', 'venus'], ['venus', 'mercury']]) {
-    await page.keyboard.press('ArrowRight');
+  for (const [shown, wanted] of [['mars', 'moon'], ['moon', 'earth'], ['earth', 'venus']]) {
+    await page.keyboard.press('ArrowLeft');
     expect(await app(page, '[app.isTravelling, app.body, app.wanted]')).toEqual([true, shown, wanted]);
     await page.clock.runFor(100);
   }
   await page.clock.runFor(FOLD + ACROSS + UNFOLD + 50);
-  expect(await app(page, '[app.isTravelling, app.body, app.wanted, app.bodyNotice]')).toEqual([false, 'mercury', 'mercury', null]);
-  await expect(page.locator('[data-world="mercury"] input')).toBeChecked();
+  expect(await app(page, '[app.isTravelling, app.body, app.wanted, app.bodyNotice]')).toEqual([false, 'venus', 'venus', null]);
+  await expect(page.locator('[data-world="venus"] input')).toBeChecked();
   expect(await state(page)).toEqual(before);
 });

@@ -1,11 +1,11 @@
-import { BODIES, type BodyId } from './bodies/body';
+import { BODIES, BODY_IDS, type BodyId } from './bodies/body';
 import { capOceanLayer } from './geo/capCells';
 import { shapeToGeoJSON, type Shape } from './drawing/model';
 import { MorphController } from './morph/controller';
 import { buildScene, type Scene } from './morph/scene';
 import { canSlide, Slide } from './morph/slide';
 import { getDef, stops } from './projections/catalog';
-import { ACROSS, across, darkAt } from './trip/flight';
+import { ACROSS, across, darkAt, drifted, pathOf, sighted, type Path } from './trip/flight';
 import { discOf, globePicture, paintFlight, paintSky, type Disc } from './trip/globe';
 import { compile, stateForStop } from './projections/compile';
 import type { CompiledProjection, LonLat, ProjectionState, Stop } from './projections/types';
@@ -13,7 +13,7 @@ import { drawScene } from './render/draw';
 import { bodyStyle, styleOf, type Style } from './render/style';
 import type { MapSnapshot } from './export/render';
 import { COARSE, DEFAULT_MAP_LAYERS, sceneLayers, type GraticuleStep, type MapData, type MapLayerId, type MapLayers } from './layers/layers';
-import { loadBodyData, NO_DATA } from './layers/mapData';
+import { bodyDataNow, loadBodyData, NO_DATA } from './layers/mapData';
 import { matchStop } from './projections/compile';
 import { computeScreen, isCovered, projectPoint, screenToLonLat, type ScreenTransform, type Viewport } from './screen/screen';
 import { applyView, clampView, FIT, zoomAbout, type View } from './screen/view';
@@ -37,8 +37,8 @@ const REST_SHARE = 0.6;
 const STILL_AFTER = 150;
 
 /**
- * A trip between two worlds under way. The map folds into a globe, waits there until the other world's data has come, flies across
- * to the other world's globe, and unfolds into the map it was: see `App.setBody`.
+ * A trip between two worlds under way. The map folds into a globe, waits there until the other world's data has come, flies along
+ * the row of worlds to the other world's globe, and unfolds into the map it was: see `App.setBody`.
  */
 interface Trip {
   /** The world travelled to. */
@@ -52,13 +52,20 @@ interface Trip {
   data: MapData | null;
   /** When the flight across began. */
   startedAt: number;
-  /** The two globes that are flown between, and where a globe is in its picture: made when the flight begins, and again if the window changes. */
-  flight: { pictures: [HTMLCanvasElement, HTMLCanvasElement]; disc: Disc } | null;
+  /** How far the stars have moved when the flight is over, where they stay as the other world unfolds. */
+  drifted: number;
+  /**
+   * The flight along the row, the globes of the worlds it has in sight, in the order of the row, and where a globe is in its picture:
+   * made when the flight begins, and again if the window changes.
+   */
+  flight: { path: Path; pictures: (HTMLCanvasElement | null)[]; disc: Disc } | null;
 }
 
 const GLOBE = stops.find((s) => s.id === 'globe')!;
-// How far the stars have moved when the flight is over, where they stay as the other world unfolds.
-const DRIFTED = across(1).drift;
+// A world that is passed in a flight is never as large as the two it is between: its picture has this share of their pixels each way.
+const PASSED = 0.5;
+// The colour of a world that is passed before anything of it has been fetched: the middle of its bands.
+const MIDDLE = 3;
 const drawingsOf = (shapes: Shape[]): GeoJSON.GeometryCollection => ({ type: 'GeometryCollection', geometries: shapes.map(shapeToGeoJSON) });
 
 /** Whether two states are the same map, number for number. */
@@ -340,7 +347,9 @@ export class App {
    * 1. The map folds into the globe, by the morph it has, keeping where it is centred and easing back to the whole map. Over the
    *    second half of that the page darkens to space. From the globe, whole, there is no fold.
    * 2. The globe waits there until the world's data has come.
-   * 3. The view pulls back, crosses to the other world and closes in on it: two still pictures of the globes, for `ACROSS` ms.
+   * 3. The view pulls back, goes along the row of worlds to the other and closes in on it: still pictures of the globes, each at
+   *    its true size beside the others and in the order they are listed in, for `ACROSS` ms. A world that is passed is drawn from
+   *    what has been fetched of it, and as plain ground if nothing has: nothing is fetched for it.
    * 4. The world changes, and its globe unfolds into the map that was left, as the page lightens. To the globe there is no unfolding.
    *
    * The projection, its parameters and its centre are the same on arrival; the zoom is not, and the map arrives whole. While it is
@@ -384,7 +393,7 @@ export class App {
     this.state = home;
     // The maps on screen keep the view they have as they fold; the globe is whole, whatever the zoom was.
     this.view = FIT;
-    this.trip = { to: id, home, globe, stage: 'fold', data: null, startedAt: 0, flight: null };
+    this.trip = { to: id, home, globe, stage: 'fold', data: null, startedAt: 0, drifted: drifted(BODY_IDS.indexOf(this.body), BODY_IDS.indexOf(id)), flight: null };
     // From the globe, whole, this does nothing, and the fold is over before it has begun.
     this.controller.morphTo(this.memberOf(globe));
     this.invalidate();
@@ -618,7 +627,7 @@ export class App {
   /**
    * A frame of a trip. In the fold and the unfolding it is the morph's own frame on a page that darkens or lightens, with the
    * stars; while it waits for the world, the globe on the dark page; and in the flight the dark page, the stars as they drift, and
-   * the two pictures of the globes where the view has them, with no scene cut at all.
+   * the pictures of the globes where the view has them, with no scene cut at all.
    */
   private tripFrame(trip: Trip): void {
     const { ctx, viewport } = this;
@@ -628,7 +637,7 @@ export class App {
       if (this.stale || (this.sceneIsMorph && !morphing)) this.build(null);
       const t = this.controller.t();
       const dark = trip.stage === 'fold' ? darkAt(t) : trip.stage === 'unfold' ? darkAt(1 - t) : 1;
-      paintSky(ctx, viewport, background, dark, trip.stage === 'unfold' ? DRIFTED : 0);
+      paintSky(ctx, viewport, background, dark, trip.stage === 'unfold' ? trip.drifted : 0);
       drawScene(ctx, this.scene, t, this.colours, { over: true, quick: true });
       if (morphing) return this.request();
       if (trip.stage === 'unfold') {
@@ -657,23 +666,32 @@ export class App {
       return this.tripFrame(trip);
     }
     trip.flight ??= this.flightOf(trip);
-    paintSky(ctx, viewport, background, 1, across(u).drift);
-    paintFlight(ctx, trip.flight.pictures, trip.flight.disc, viewport, u);
+    paintSky(ctx, viewport, background, 1, across(trip.flight.path, u).drift);
+    paintFlight(ctx, trip.flight.pictures, trip.flight.path, trip.flight.disc, viewport, u);
     this.request();
   }
 
-  /** The two globes of a flight, as still pictures for the window as it is: the world that is left as the map has it, and the one travelled to as the map will. */
+  /**
+   * A flight for the window as it is: its way along the row, and a still picture of each globe it has in sight. The world that is
+   * left is as the map has it, and the one travelled to as the map will. A world that is passed is as the map would have it, from
+   * what has been fetched of it, or plain ground in the middle one of its colours.
+   */
   private flightOf(trip: Trip): NonNullable<Trip['flight']> {
     const globe = this.memberOf(trip.globe);
     const ratio = this.canvas.width / this.viewport.width;
-    const [here, there] = [BODIES[this.body], BODIES[trip.to]];
-    return {
-      pictures: [
-        globePicture(globe, this.layers, this.data, here, this.colours, this.viewport, ratio, this.drawings),
-        globePicture(globe, this.layers, trip.data!, there, bodyStyle(this.themed, there), this.viewport, ratio, drawingsOf(this.putBy.get(trip.to) ?? [])),
-      ],
-      disc: discOf(globe),
-    };
+    const disc = discOf(globe);
+    const path = pathOf(BODY_IDS.map((id) => BODIES[id].radiusKm), BODY_IDS.indexOf(this.body), BODY_IDS.indexOf(trip.to), this.viewport.width, disc);
+    const seen = sighted(path, this.viewport.width, disc);
+    const pictures = BODY_IDS.map((id, i) => {
+      if (!seen[i]) return null;
+      if (id === this.body) return globePicture(globe, this.layers, this.data, BODIES[id], this.colours, this.viewport, ratio, this.drawings);
+      const [body, drawings] = [BODIES[id], drawingsOf(this.putBy.get(id) ?? [])];
+      const style = bodyStyle(this.themed, body);
+      if (id === trip.to) return globePicture(globe, this.layers, trip.data!, body, style, this.viewport, ratio, drawings);
+      const data = bodyDataNow(id);
+      return globePicture(globe, this.layers, data ?? NO_DATA, body, data ? style : { ...style, ocean: body.bands!.colours[MIDDLE]! }, this.viewport, ratio * PASSED, drawings);
+    });
+    return { path, pictures, disc };
   }
 
   private readonly frame = (): void => {
