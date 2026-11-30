@@ -5,7 +5,7 @@
  * It is a body in code, as `World` is already the Earth's extra data (`src/data/world.ts`). On screen it is a world.
  */
 /** The worlds in the order they are listed in: the one list of them. */
-export const BODY_IDS = ['earth', 'mars'] as const;
+export const BODY_IDS = ['earth', 'mars', 'moon'] as const;
 export type BodyId = (typeof BODY_IDS)[number];
 
 export interface Body {
@@ -35,6 +35,17 @@ export const BODIES: Record<BodyId, Body> = {
     // A theme's lines are chosen against its own land and sea, and a faint white one would vanish on these lowlands: so they are dark tones of the world.
     lines: { graticule: 'rgba(60, 40, 30, 0.18)', reference: '#7d4a33', standard: '#5a2f22' },
     source: 'NASA MOLA, Mars Global Surveyor',
+  },
+  moon: {
+    id: 'moon',
+    name: 'Moon',
+    radiusKm: 1737.4,
+    tilt: 1.54,
+    // Measured from a sphere of 1,737.4 km, as LOLA's grid has it.
+    bands: { levels: [-3000, -1500, -500, 500, 1500, 3000, 5000], colours: ['#8f8d89', '#a3a19d', '#b5b3af', '#c7c5c0', '#d6d4cf', '#e2e0db', '#eeece8', '#faf9f6'] },
+    // Grey ground from dark seas to pale highlands: the lines are dark greys, which show on the palest and, being darker still, on the lowest.
+    lines: { graticule: 'rgba(60, 40, 30, 0.18)', reference: '#5c5a56', standard: '#3b3a37' },
+    source: 'NASA LOLA, Lunar Reconnaissance Orbiter',
   },
 };
 

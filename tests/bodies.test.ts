@@ -21,10 +21,12 @@ type Point = [number, number];
 const KNOWN: Record<Exclude<BodyId, 'earth'>, { top: Point; floor: Point; shares: [band: number, from: number, to: number][] }> = {
   // Olympus Mons, and the floor of Hellas.
   mars: { top: [-133.8, 18.65], floor: [70, -42], shares: [[0, 0.75, 0.97], [3, 0.35, 0.5]] },
+  // The highlands of the far side, north of Korolev, and the floor of Apollo, in the South Pole-Aitken basin.
+  moon: { top: [-158.6, 5.4], floor: [-152, -36], shares: [[0, 0.88, 0.97], [2, 0.42, 0.52]] },
 };
 
 test('every world has a name, a size and a tilt, and every world but the Earth seven levels, eight colours and lines of its own', () => {
-  expect(BODY_IDS).toEqual(['earth', 'mars']);
+  expect(BODY_IDS).toEqual(['earth', 'mars', 'moon']);
   expect(Object.keys(BODIES)).toEqual([...BODY_IDS]);
   expect(BODIES.earth).toMatchObject({ name: 'Earth', radiusKm: 6371, tilt: 23.44, bands: null, lines: null });
   for (const id of BODY_IDS) expect(BODIES[id]).toMatchObject({ id, name: expect.stringMatching(/^[A-Z][a-z]+$/), radiusKm: expect.any(Number), source: expect.stringMatching(/\S/) });
@@ -40,6 +42,9 @@ test('every world has a name, a size and a tilt, and every world but the Earth s
   // Mars's own, as part one has them.
   expect(BODIES.mars).toMatchObject({ name: 'Mars', radiusKm: 3389.5, tilt: 25.19 });
   expect(BODIES.mars.bands).toEqual({ levels: [-4000, -2500, -1000, 500, 2000, 4000, 8000], colours: ['#f3e2c8', '#e8c9a4', '#dcae84', '#cf9a74', '#b97f5c', '#9c6247', '#7a4735', '#f4efe9'] });
+  expect(BODIES.moon).toMatchObject({ name: 'Moon', radiusKm: 1737.4, tilt: 1.54, source: 'NASA LOLA, Lunar Reconnaissance Orbiter' });
+  expect(BODIES.moon.bands).toEqual({ levels: [-3000, -1500, -500, 500, 1500, 3000, 5000], colours: ['#8f8d89', '#a3a19d', '#b5b3af', '#c7c5c0', '#d6d4cf', '#e2e0db', '#eeece8', '#faf9f6'] });
+  expect(BODIES.moon.lines).toEqual({ graticule: 'rgba(60, 40, 30, 0.18)', reference: '#5c5a56', standard: '#3b3a37' });
   expect([isBody('mars'), isBody('pluto'), isBody(3)]).toEqual([true, false, false]);
 });
 
@@ -48,6 +53,9 @@ test('the reference circles are the world\'s own: from its tilt, and the equator
   expect(lats(23.44)).toEqual([0, 23.44, -23.44, 66.56, -66.56]);
   expect(lats(25.19)).toEqual([0, 25.19, -25.19, 64.81, -64.81]);
   expect(lats(0.03)).toEqual([0]);
+  expect(lats(1.54)).toEqual([0]);
+  expect(lats(2.64)).toEqual([0]);
+  expect(lats(3)).toEqual([0, 3, -3, 87, -87]);
   expect(referenceCircles(25.19)).toBe(referenceCircles(25.19));
 });
 
@@ -205,6 +213,16 @@ test('the poles of Mars are in the bands their heights put them in: the north in
   expect(bands.map((band) => geoContains(band, [0, -89.5]))).toEqual([true, true, true, true, true, false, false]);
   // And a band that crosses the date line is there on both sides of it: the highlands south of Elysium.
   expect([geoContains(bands[2]!, [179.5, -30]), geoContains(bands[2]!, [-179.5, -30])]).toEqual([true, true]);
+});
+
+test('the seas of the Moon are low and its north pole is in its lowest two bands', async () => {
+  const bands = await loadBands('moon', 'coarse');
+  const held = (place: Point) => bands.filter((band) => geoContains(band, place)).length;
+  // Mare Crisium is under every level, and Mare Imbrium over the lowest alone.
+  expect([held([59, 17]), held([-16, 33])]).toEqual([0, 1]);
+  expect(held([0, 89.5])).toBe(2);
+  // A band that crosses the date line is there on both sides of it: the far side's highlands.
+  expect([held([179.5, 30]), held([-179.5, 30])]).toEqual([6, 6]);
 });
 
 describe('in a morph from the globe, each band of Mars is drawn where the band is, and nowhere else', () => {

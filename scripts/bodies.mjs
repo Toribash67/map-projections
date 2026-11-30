@@ -4,6 +4,8 @@
 //
 // - Mars, from the Mars Orbiter Laser Altimeter of NASA's Mars Global Surveyor: the Mission Experiment Gridded Data Record at
 //   sixteen cells to a degree, from the PDS Geosciences Node. Metres above the areoid. Public domain.
+// - The Moon, from the Lunar Orbiter Laser Altimeter of NASA's Lunar Reconnaissance Orbiter: the LOLA gridded data record at sixteen
+//   cells to a degree, from the PDS Geosciences Node. Half metres above a sphere of 1,737.4 km. Public domain.
 //
 // A world is a grid of heights, a value for each cell of a sheet of longitude and latitude from the north pole southward. For each
 // of its levels all that is higher is traced into polygons, so each band lies within the one before it. They are made twice:
@@ -55,6 +57,16 @@ const RECIPES = {
     shrink: 2,
     coarse: { smooth: 0, tolerance: 0.3, least: 2 },
     fine: { smooth: 0, tolerance: 0.06, least: 0.05 },
+  },
+  moon: {
+    url: 'https://pds-geosciences.wustl.edu/lro/lro-l-lola-3-rdr-v1/lrolol_1xxx/data/lola_gdr/cylindrical/img/ldem_16.img',
+    grid: [5760, 2880],
+    read: (bytes, i) => bytes.readInt16LE(2 * i),
+    scale: 0.5,
+    west: 0,
+    shrink: 2,
+    coarse: { smooth: 0.8, tolerance: 0.25, least: 2 },
+    fine: { smooth: 0.25, tolerance: 0.06, least: 0.05 },
   },
 };
 

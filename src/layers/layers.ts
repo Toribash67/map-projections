@@ -188,13 +188,13 @@ const parallel = (lat: number): LonLat[] => {
 const circles = new Map<number, GeoJSON.MultiLineString>();
 /**
  * The reference circles of a world whose axis is tilted so many degrees: its equator, its tropics, whose latitude is the tilt, and
- * its polar circles, as far from the poles. Where the tilt is under a degree they would lie on the equator and the poles, and the
+ * its polar circles, as far from the poles. Where the tilt is under three degrees they would lie all but on the equator and the poles, and the
  * equator is drawn alone. The same object for the same tilt.
  */
 export function referenceCircles(tilt: number): GeoJSON.MultiLineString {
   let lines = circles.get(tilt);
   if (!lines) {
-    lines = { type: 'MultiLineString', coordinates: (tilt < 1 ? [0] : [0, tilt, -tilt, 90 - tilt, tilt - 90]).map(parallel) };
+    lines = { type: 'MultiLineString', coordinates: (tilt < 3 ? [0] : [0, tilt, -tilt, 90 - tilt, tilt - 90]).map(parallel) };
     circles.set(tilt, lines);
   }
   return lines;
