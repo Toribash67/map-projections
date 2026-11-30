@@ -1,5 +1,5 @@
-import { expect, test } from 'vitest';
-import { geoDistance } from 'd3-geo';
+import { describe, expect, test } from 'vitest';
+import { geoCircle, geoDistance } from 'd3-geo';
 import { cutGeometry } from '../src/geo/cut';
 import { MorphController } from '../src/morph/controller';
 import { buildScene, type Scene, type ScenePiece } from '../src/morph/scene';
@@ -16,6 +16,7 @@ import {
   cellsOf,
   difference,
   filledArea,
+  filledAt,
   frameAt,
   isShown,
   land,
@@ -691,4 +692,32 @@ test('a live build reuses what it cut of a layer whose geometry and map are unch
   const moved = buildScene({ land, drawings: collection(one, two) }, [member('robinson', { lon: 30 })], null, false);
   expect(moved.layers.land![0]).not.toBe(first.layers.land![0]);
   expect(buildScene({ land: { ...land } as GeoJSON.GeoJsonObject }, [m], null, false).layers.land![0]).not.toBe(first.layers.land![0]);
+});
+
+describe('a shape that holds the far point of an azimuthal map', () => {
+  // Such a map leaves out a speck round its far point, and what is in the speck is put on the speck's edge, which the map draws as
+  // its whole rim. A shape round the far point is then a line right round the map: it is to hold nothing, not the map.
+  const far = geoCircle().center([180, 0]).radius(30)() as GeoJSON.Polygon;
+  const blend = (t: number) => (piece: ScenePiece) => piece.src.map((v, i) => v + t * (piece.dst[i]! - v));
+
+  test.each(['azimuthal-equidistant', 'lambert-azimuthal', 'stereographic'])('in a morph from the globe to %s it is drawn where it is, and nowhere else', (id) => {
+    const [globe, flat] = [member('globe'), member(id)];
+    const pieces = buildScene({ far }, [globe], flat, false).layers.far!;
+    const at = (place: LonLat) => projectPoint(flat.compiled, flat.screen, place);
+    // At the end it is the outermost of the map, from 150 degrees out: all that is nearer the middle is clear of it.
+    for (const place of [[0, 0], [60, 0], [-90, 20], [120, 0], [0, 70], [140, -10], [-100, -50]] as LonLat[]) expect(filledAt(pieces, (piece) => piece.dst, ...at(place)), `${place}`).toBe(false);
+    for (const place of [[160, 0], [-165, 10], [175, -20]] as LonLat[]) expect(filledAt(pieces, (piece) => piece.dst, ...at(place)), `${place}`).toBe(true);
+    // And on the way there it is never over the middle of the map, which is the near side of the globe all along.
+    for (const t of [0.25, 0.5, 0.75, 0.95]) expect(filledAt(pieces.filter((piece) => piece.behind), blend(t), ...at([0, 0])), `t ${t}`).toBe(false);
+  });
+
+  test('a shape that only reaches into the speck is as it was: it never went round the map', () => {
+    // A sliver beside the far point, and not round it.
+    const beside: GeoJSON.Polygon = { type: 'Polygon', coordinates: [[[150, -20], [150, 20], [179.95, 20], [179.95, -20], [150, -20]]] };
+    const [globe, flat] = [member('globe'), member('azimuthal-equidistant')];
+    const pieces = buildScene({ beside }, [globe], flat, false).layers.beside!;
+    const at = (place: LonLat) => projectPoint(flat.compiled, flat.screen, place);
+    expect(filledAt(pieces, (piece) => piece.dst, ...at([0, 0]))).toBe(false);
+    expect(filledAt(pieces, (piece) => piece.dst, ...at([165, 0]))).toBe(true);
+  });
 });

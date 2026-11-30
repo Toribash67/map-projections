@@ -62,8 +62,11 @@ export type TissotOptions = { step: number; viewport?: Viewport; scale?: number 
 // How far (CSS pixels) outside the window an indicatrix's centre can be and still reach into it, or come into it in a morph.
 const VIEW_MARGIN = 200;
 
-/** A ring seen from the clip cap holding it: each point in the frame, whether it is past the edge, and its direction from the centre. */
-type CapView = { axes: CapAxes; frames: LonLat[]; inCap: boolean[]; directions: Float64Array };
+/**
+ * A ring seen from the clip cap holding it: each point in the frame, whether it is past the edge, its direction from the centre, and
+ * how far round the centre each step from one point to the next goes: see `viewFromCap`.
+ */
+type CapView = { axes: CapAxes; frames: LonLat[]; inCap: boolean[]; directions: Float64Array; sweeps: Float64Array };
 
 /** The clip cap that holds a piece, which lies wholly in one: the nearest to its first point, by distance past the edge. */
 function capHolding(c: CompiledProjection, frame: LonLat): CapAxes {
@@ -81,10 +84,24 @@ function capHolding(c: CompiledProjection, frame: LonLat): CapAxes {
   return best!;
 }
 
-function viewFromCap(c: CompiledProjection, axes: CapAxes, ring: LonLat[]): CapView {
+/**
+ * A ring as its map's cap has it, where the map cannot show it: every point of it is put on the cap's edge, in its direction from
+ * the cap's centre, so that the ring is folded onto the edge and holds nothing.
+ *
+ * But a closed ring that goes right round the centre is not folded by that: it is the whole edge, once round, and where the map
+ * draws the cap's edge as a closed line, as an azimuthal map draws the speck round its far point as its own rim, the ring would
+ * hold the whole map. So one step of such a ring goes back the long way, right round the centre against the rest: the ring is then
+ * the edge there and back, and holds nothing. At the other end of a morph that step is the short straight line it always was.
+ */
+function viewFromCap(c: CompiledProjection, axes: CapAxes, ring: LonLat[], closed: boolean): CapView {
   const frames = ring.map((p) => c.toFrame(p));
   const vectors = frames.map(toVector);
-  return { axes, frames, inCap: vectors.map((v) => dot(v, axes.centre) > axes.cosRadius), directions: directionsOf(axes, vectors) };
+  const directions = directionsOf(axes, vectors);
+  const sweeps = new Float64Array(Math.max(0, ring.length - 1));
+  let round = 0;
+  for (let k = 1; k < ring.length; k++) round += sweeps[k - 1] = wrapAngle(directions[k]! - directions[k - 1]!);
+  if (closed && Math.abs(round) > Math.PI) sweeps[0]! -= Math.sign(round) * 2 * Math.PI;
+  return { axes, frames, inCap: vectors.map((v) => dot(v, axes.centre) > axes.cosRadius), directions, sweeps };
 }
 
 /**
@@ -109,7 +126,7 @@ function placeRing({ compiled: c, screen: s, weight }: Member, lobe: number | un
     const point = at(k);
     const count = steps[k - 1]!;
     if (count > 1) {
-      const sweep = view ? wrapAngle(view.directions[k]! - view.directions[k - 1]!) : 0;
+      const sweep = view ? view.sweeps[k - 1]! : 0;
       for (let j = 1; j < count; j++) {
         const f = j / count;
         if (view && Math.abs(sweep) > ARC_STEP) {
@@ -137,13 +154,13 @@ function morphPiece(piece: Piece, source: Member[], target: Member | null): Scen
   if (!target && behind) return null;
 
   const axes = members.map((m, i) => (piece.inside[i] ? null : capHolding(m.compiled, m.compiled.toFrame(piece.coords[0]![0]!))));
-  const views = piece.coords.map((ring) => members.map((m, i) => (axes[i] ? viewFromCap(m.compiled, axes[i]!, ring) : null)));
+  const views = piece.coords.map((ring) => members.map((m, i) => (axes[i] ? viewFromCap(m.compiled, axes[i]!, ring, piece.closed) : null)));
   const steps = piece.coords.map((ring, r) => {
     const counts = new Int32Array(Math.max(0, ring.length - 1)).fill(1);
     for (const view of views[r]!) {
       if (!view) continue;
       for (let k = 1; k < ring.length; k++) {
-        const sweep = Math.abs(wrapAngle(view.directions[k]! - view.directions[k - 1]!));
+        const sweep = Math.abs(view.sweeps[k - 1]!);
         if (sweep > ARC_STEP) counts[k - 1] = Math.max(counts[k - 1]!, Math.ceil(sweep / ARC_STEP));
       }
     }
