@@ -3,10 +3,10 @@ import { BODIES, BODY_IDS } from '../bodies/body';
 import { el } from './dom';
 
 /**
- * The choice of world, for the whole app: a radio for each, in a group named 'World' that the stylesheet lays out in two rows, and under it why a world that was asked for
- * is not shown. The one that is checked is the one asked for, which is the one shown but while another is on its way; if that one
- * does not come the choice goes back, and the line says so. `quiet` says when a change is to have no trip, as when a picture is
- * being made.
+ * The choice of world, for the whole app: a radio for each, in a group named 'World' that the stylesheet lays out in two rows, and
+ * under it why a world that was asked for is not shown. The one that is checked is the one asked for, which is the one shown but
+ * while another is on its way; if that one does not come the choice goes back, and the line says so. `quiet` says when a change is
+ * to have no trip, as when a picture is being made.
  *
  * During a trip a press on it is not kept from it, as a press anywhere else is: choosing another world asks for that world, and a
  * press on the world that is being travelled to ends the trip there, as a press anywhere else does.

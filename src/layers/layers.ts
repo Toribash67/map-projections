@@ -11,7 +11,7 @@ import { standardLines } from './standardLines';
 
 /**
  * The layers of the map as it is explored: what is drawn on every frame, and morphs with the map. `height` is another world's bands,
- * as `land` is the Earth's land: a switch of its own, so that hiding the Earth's land does not hide Mars.
+ * as `land` is the Earth's land: a switch of its own, so that hiding the Earth's land does not hide another world.
  */
 export type MapLayerId = 'land' | 'height' | 'coast' | 'graticule' | 'borders' | 'political' | 'tissot' | 'standard' | 'reference' | 'drawings';
 /**
@@ -188,8 +188,8 @@ const parallel = (lat: number): LonLat[] => {
 const circles = new Map<number, GeoJSON.MultiLineString>();
 /**
  * The reference circles of a world whose axis is tilted so many degrees: its equator, its tropics, whose latitude is the tilt, and
- * its polar circles, as far from the poles. Where the tilt is under three degrees they would lie all but on the equator and the poles, and the
- * equator is drawn alone. The same object for the same tilt.
+ * its polar circles, as far from the poles. Where the tilt is under three degrees they would lie all but on the equator and the
+ * poles, and the equator is drawn alone. The same object for the same tilt.
  */
 export function referenceCircles(tilt: number): GeoJSON.MultiLineString {
   let lines = circles.get(tilt);

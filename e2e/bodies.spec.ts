@@ -4,12 +4,11 @@ import { compile } from '../src/projections/compile';
 import type { LonLat, ProjectionState } from '../src/projections/types';
 import { mapStyle } from '../src/render/style';
 import { projectPoint, type ScreenTransform } from '../src/screen/screen';
-import { coloursOn, near, open, openExport, pick, pictured, rgb, settle, world } from './support';
+import { coloursOn, near, open, openExport, pick, pictured, rgb, settle, world, type Rgb } from './support';
 
 // The tests run in light mode, as the browser is told to, unless one says otherwise.
 const LIGHT_STYLE = mapStyle('light');
 
-type Rgb = [number, number, number];
 /** Mars is rust, lowlands and highlands alike: red over blue by 30 or more. Nothing of the Earth's light map is. */
 const rust = (c: Rgb) => c[0] - c[2] >= 30;
 

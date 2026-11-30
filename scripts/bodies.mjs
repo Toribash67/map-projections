@@ -49,15 +49,15 @@ const SHARE_LIMIT = 0.01;
  * A world's recipe. `grid` is how many cells its file has, across and down, each value in the middle of its cell; `read` is how a
  * value is read from the file's bytes, and `scale` how many metres one is; `west` is the longitude its first column begins at; and
  * `shrink` is how many cells each way are averaged into one before anything is traced. A recipe with `tiff: true` has a GeoTIFF of
- * metres in place of `grid`, `read` and `scale`: its size and values are read from the file, whole. Each detail has how far the grid is smoothed
- * first, in degrees on the ground (the sigma of a Gaussian; a world of craters is too heavy without), then the tolerance of the reduction in
- * degrees and the least area a piece may have in square degrees.
+ * metres in place of `grid`, `read` and `scale`: its size and values are read from the file, whole. Each detail has how far the grid
+ * is smoothed first, in degrees on the ground (the sigma of a Gaussian; a world of craters is too heavy without), then the tolerance
+ * of the reduction in degrees and the least area a piece may have in square degrees.
  *
- * A file may not have measured every cell: `missing` is the value that stands for none. Each such cell is measured from `fill` instead,
- * a file of numbers parted by white space, `grid` of them, row by row from the north, each in the middle of its cell, whose first column
- * is centred on the longitude `first`; a height in metres is a number times `scale`, plus `add`. A missing cell takes the fill's height at
- * its own middle, between the four fill cells round it, going round at the date line and held at the poles. This is done on the file's
- * own cells, before they are averaged.
+ * A file may not have measured every cell: `missing` is the value that stands for none. Each such cell is measured from `fill`
+ * instead, a file of numbers parted by white space, `grid` of them, row by row from the north, each in the middle of its cell, whose
+ * first column is centred on the longitude `first`; a height in metres is a number times `scale`, plus `add`. A missing cell takes
+ * the fill's height at its own middle, between the four fill cells round it, going round at the date line and held at the poles.
+ * This is done on the file's own cells, before they are averaged.
  *
  * The tolerances and least areas are what was used: the plan's to start from, which came under each limit as they were.
  */

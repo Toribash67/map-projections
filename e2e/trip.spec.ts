@@ -459,6 +459,11 @@ test('from Mars to Venus: it flies from one to the other, and arrives on the sam
   await travel(page, 'venus');
   await page.clock.runFor(FOLD + ACROSS / 2);
   expect(await worldsInSight(page)).toBe(2);
+  // The world that leaves, on the left, is Mars: the ground in its middle is one of Mars's colours, as the Earth's would not be.
+  const [leaving] = await worlds(page);
+  const across = await app<{ height: number }>(page, 'app.viewport');
+  const ground = await mapPixel(page, leaving!.x + leaving!.width / 2, across.height / 2);
+  expect(BODIES.mars.bands!.colours.some((colour) => near(ground, rgb(colour))), `${ground}`).toBe(true);
   await page.clock.runFor(ACROSS / 2 + UNFOLD + 50);
   expect(await app(page, '[app.isTravelling, app.body, app.wanted]')).toEqual([false, 'venus', 'venus']);
   expect(await state(page)).toEqual(before);

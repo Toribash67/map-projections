@@ -211,7 +211,9 @@ The mock-up the owner chose from is described in "The trial" below; its timings 
 
 NASA's and the USGS's own data are in the public domain. Each is named in the sources line
 of a picture's title box, as the Earth's are. The first two were fetched and traced in the
-trial; the last two have been found and not yet fetched.
+trial; the last two had been found and not yet fetched when this was written. They were
+fetched in part two, where Venus's grid is used at about eleven cells to a degree and
+Mercury's at eight: see "What building it changed".
 
 A script makes the bands, as `scripts/world-data.mjs` makes the Earth's heights, with the
 same tracing and reduction (`scripts/reduce.mjs`). The files are in the repository and are
@@ -371,16 +373,18 @@ Part one, built on 2026-11-30 from `docs/superpowers/plans/2026-11-29-other-worl
 Part two, built on 2026-11-30: the Moon, Venus and Mercury, by the recipe of part one.
 
 - **The files, as made.** No recipe was tuned: each file came under its limits at the plan's
-  first numbers. Mars's files are unchanged by a byte.
+  first numbers. Mars's files are unchanged by a byte. The three were made again after the
+  final review, with the same recipes, once they were smoothed by distance (below); this is
+  what they came to then, each a little smaller than at first.
 
   | World | | Cells averaged | Smoothed over | Tolerance | Least area | Points | Size |
   | --- | --- | --- | --- | --- | --- | --- | --- |
-  | Moon | coarse | 2 each way | 0.8 | 0.25 | 2 | 12,756 | 217 kB |
-  | | fine | 2 each way | 0.25 | 0.06 | 0.05 | 98,619 | 1,673 kB |
-  | Venus | coarse | 2 each way | 0.5 | 0.3 | 2 | 13,268 | 222 kB |
-  | | fine | 2 each way | 0.2 | 0.08 | 0.1 | 76,863 | 1,289 kB |
-  | Mercury | coarse | 8 each way | 0.8 | 0.3 | 2 | 13,711 | 234 kB |
-  | | fine | 8 each way | 0.3 | 0.08 | 0.1 | 85,021 | 1,446 kB |
+  | Moon | coarse | 2 each way | 0.8 | 0.25 | 2 | 10,468 | 178 kB |
+  | | fine | 2 each way | 0.25 | 0.06 | 0.05 | 85,027 | 1,442 kB |
+  | Venus | coarse | 2 each way | 0.5 | 0.3 | 2 | 12,073 | 202 kB |
+  | | fine | 2 each way | 0.2 | 0.08 | 0.1 | 71,535 | 1,199 kB |
+  | Mercury | coarse | 8 each way | 0.8 | 0.3 | 2 | 11,897 | 202 kB |
+  | | fine | 8 each way | 0.3 | 0.08 | 0.1 | 75,085 | 1,274 kB |
 
   The Moon is smoothed so that its craters do not weigh the bands down, as the trial's was.
 - **The levels of Venus and Mercury** were chosen from each world's measured spread of
@@ -391,10 +395,13 @@ Part two, built on 2026-11-30: the Moon, Venus and Mercury, by the recipe of par
 - **The colours.** Mercury's grey is warmer and darker than the Moon's, so that the two are
   not taken for one another. Venus is pale gold to dark brown, and its highest band is near
   white, as Mars's is. The lines on each are dark tones of its ground, chosen so that they
-  show on its palest and its lowest or highest-but-one band: the Moon's reference circles
-  are `#5c5a56` and its standard lines `#3b3a37`; Venus's are `#8a5a1e` and `#5e3a12`;
-  Mercury's are `#4a4138` and `#2e2822`. The Moon's graticule is the brown the trial drew on
-  both worlds, and Mercury's is a little darker. None of them was changed after a look.
+  show on its palest band and on its darkest. On the Moon and Mercury the darkest is the
+  lowest; on Venus it is the band over 2,500 m, just under the near-white top. The Moon's
+  reference circles are `#5c5a56` and its standard lines `#3b3a37`; Venus's are `#8a5a1e`
+  and `#5e3a12`; Mercury's are `#4a4138` and `#2e2822`. The graticule of the Moon and of
+  Venus is the brown the trial drew on both its worlds, `rgba(60, 40, 30, 0.18)`, as Mars's
+  is; Mercury's is a little darker, `rgba(40, 28, 20, 0.22)`. None of them was changed after
+  a look.
 - **Venus has holes, and two grids are used where the spec's table named one.** The USGS
   grid is Magellan's alone, and 2.6% of the sphere has no measurement: both poles above
   about 85 degrees, three wedges in the south up to 15 degrees wide, and slivers elsewhere.
@@ -402,14 +409,25 @@ Part two, built on 2026-11-30: the Moon, Venus and Mercury, by the recipe of par
   `MGN-V-RSS-5`, `topo/topogrd.dat`), which has the same heights with what Magellan did not
   measure filled from Pioneer Venus and Venera. It is read between the four cells round the
   missing cell's middle, on the full grid before any averaging. The two grids are measured
-  from spheres 848 m apart (6,051.848 km and 6,051 km). The one-degree grid's label gives
-  its first longitude as 240, but laid over the USGS grid it fits best (a correlation of
-  0.98) with its first column centred on 239.5 east, and that is how it is read. Where the
-  wedges were, no seam shows. **Right at the poles the coarser grid shows through**: a faint
-  star of radial streaks about five degrees across at the north pole, and faint rings at the
-  south. This is left for the owner to look at. The cure would be to smooth by distance and
-  not by degrees of longitude near a pole, which would change the Moon's and Mercury's files
-  too.
+  from spheres 848 m apart (6,051.848 km and 6,051 km). The one-degree grid's first column is
+  centred on 240 east, as its label gives it. It was read at first with 239.5, which fitted
+  better than 240.5, the other that was tried; the final review laid it over one-degree means
+  of the USGS grid and found that it fits best within a tenth of a degree of 240 (a
+  correlation of 0.988, where 239.5 has 0.985), so it is read at 240. The difference is under
+  a cell of the fill and only in the holes, and nothing showed. Where the wedges were, no seam
+  shows.
+- **A world is smoothed by distance on the ground.** As first made, the Gaussian's sigma was
+  the same number of cells along a row as down a column; but a degree of longitude is the
+  cosine of its latitude of a degree on the ground, so near a pole the grid was smoothed down
+  the meridians and hardly across them (at 80 degrees, six times further north to south than
+  east to west), and every crater there was drawn out into a spoke. The Moon and Mercury had
+  a plain star of radial streaks at both poles, out to some twenty degrees from them, and
+  Venus a fainter one; Mars, which is not smoothed, had none. While building, Venus's was put
+  down to its one-degree fill, and the Moon's and Mercury's were not seen, as no look was
+  taken at a pole: the final review found them. Now along a row the sigma is divided by the
+  cosine of the row's latitude, so that it is the same distance on the ground each way, and a
+  row whose Gaussian would reach half way round it is its mean. The three worlds were made
+  again, and on the globe turned to either pole there is no star on any of them.
 - **The reference circles** are the equator alone where the tilt is under three degrees, not
   under one. The spec said "under a degree (the Moon, Venus, Mercury)", which is so of
   Mercury only (0.03): the Moon's axis is 1.54 degrees from upright, and Venus's is 2.64
@@ -420,7 +438,14 @@ Part two, built on 2026-11-30: the Moon, Venus and Mercury, by the recipe of par
   longitude without closing on itself. It was whole nowhere in two sheets, and was dropped
   without a word: that band came to 1.4% of the sphere where its grid has 52%. Now a sheet
   is added whenever a shape cut by the west side reaches the last sheet, or a line across the
-  sheets is not a ring round a pole, and past eight sheets the script throws.
+  sheets is not a ring round a pole, and past eight sheets the script throws. The final
+  review found two more cases, and they add a sheet too. A valley that winds more than once
+  round a world, in a band that goes round the sphere, was a hole in no sheet when both sides
+  cut it, and was filled in without a word: so a line that leaves the west side and comes
+  back to it, and reaches the last sheet, adds a sheet. And a shape whose easternmost column
+  was the last of the sheet before the last was taken as whole a sheet on, though its edge
+  there may be traced half a column further, past the east side: so "reaches" is now within
+  half a column. No file changed with either.
 - **A shape whose west edge is on the date line is traced.** This was found while building.
   A shape whose westernmost column is the first, and that is not in the last, was dropped
   from every sheet: its western copy was taken as cut by the side, and its twin a sheet on

@@ -1,9 +1,8 @@
-/**
- * A world the maps can be of. The Earth is one, drawn from its land, coast and countries as it always was; another is drawn in bands
- * of height, and is all here but its bands: adding one is a description here, a recipe in `scripts/bodies.mjs`, and its files.
- *
- * It is a body in code, as `World` is already the Earth's extra data (`src/data/world.ts`). On screen it is a world.
- */
+// A world the maps can be of. The Earth is one, drawn from its land, coast and countries as it always was; another is drawn in bands
+// of height, and is all here but its bands: adding one is a description here, a recipe in `scripts/bodies.mjs`, and its files.
+//
+// It is a body in code, as `World` is already the Earth's extra data (`src/data/world.ts`). On screen it is a world.
+
 /** The worlds in the order they are listed in: the one list of them. */
 export const BODY_IDS = ['earth', 'mars', 'moon', 'venus', 'mercury'] as const;
 export type BodyId = (typeof BODY_IDS)[number];
@@ -56,7 +55,8 @@ export const BODIES: Record<BodyId, Body> = {
     // Measured from a sphere of 6,051 km, as Magellan's grid has it.
     bands: { levels: [0, 400, 700, 1000, 1500, 2500, 4000], colours: ['#f6e7b4', '#efd592', '#e6c072', '#dba856', '#cc8c40', '#b56f30', '#955425', '#fbf4dc'] },
     // Pale gold lowlands to dark brown highlands, with a near white top as Mars has (only Maxwell, Maat and the tops of Aphrodite reach
-    // it): the lines are browns, which show on the palest ground and, being darker still, on the highest but one.
+    // it): the lines are browns, which show on the palest ground and, being darker still, on the darkest, the band over 2,500 m that
+    // rings the top.
     lines: { graticule: 'rgba(60, 40, 30, 0.18)', reference: '#8a5a1e', standard: '#5e3a12' },
     source: 'NASA Magellan, with Pioneer Venus and Venera, USGS',
   },

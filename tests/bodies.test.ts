@@ -24,7 +24,8 @@ const KNOWN: Record<Exclude<BodyId, 'earth'>, { top: Point; floor: Point; shares
   // The highlands of the far side, north of Korolev, and the floor of Apollo, in the South Pole-Aitken basin.
   moon: { top: [-158.6, 5.4], floor: [-152, -36], shares: [[0, 0.88, 0.97], [2, 0.42, 0.52]] },
   // The high ground on the equator near 8° west, and Rachmaninoff, the lowest ground there is.
-  // The second share is of the band that was lost before Task 2: half the world is over 0 m.
+  // The second share is of the band that two sheets lost, when a piece of it that runs through more than a turn of longitude was
+  // whole in neither and dropped: half the world is over 0 m.
   mercury: { top: [-8, 6], floor: [57.6, 27.6], shares: [[0, 0.85, 0.95], [2, 0.46, 0.58]] },
   // Maxwell Montes, and Atalanta Planitia.
   venus: { top: [3.3, 65.2], floor: [165, 64], shares: [[0, 0.84, 0.94], [2, 0.43, 0.54]] },
