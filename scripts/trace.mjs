@@ -135,8 +135,8 @@ const MOST_TURNS = 8;
  * round a pole, and its edges along the head, the foot and the sides are no part of it.
  *
  * Two sheets are enough for a shape that runs through no more than a turn of longitude. One that runs further without closing
- * round the sphere, as a long ridge may wind round a world, is whole in no sheet of two: so it is traced again over one more sheet,
- * and so on, until it is whole in one of them.
+ * round the sphere, as a long ridge may wind round a world, is whole in no sheet of two, nor is a valley that winds so in a band that
+ * goes round the sphere: so it is traced again over one more sheet, and so on, until it is whole in one of them.
  */
 export function traced(values, width, height, level, tolerance, least) {
   const pole = (row) => {
@@ -172,6 +172,12 @@ export function traced(values, width, height, level, tolerance, least) {
      * past `width - 0.5` and no further than `width + 0.5`; for any column after it, further. So each is kept exactly once.
      */
     const western = (ring) => ring.reduce((least, [x]) => Math.min(least, x), Infinity) <= width + 0.5;
+    /**
+     * Whether points reach the last sheet, or as near it as an edge in the last column of the sheet before may be traced: that
+     * edge is between the middle of the column and the middle of the next, half a column either side of where the last sheet
+     * begins. Then a copy of them a sheet on would reach past the east side of the sheets.
+     */
+    const reachesLast = (points) => points.reduce((most, [x]) => Math.max(most, x), -Infinity) >= (turns - 1) * width - 0.5;
 
     /**
      * One whole turn of a line that goes from one side of the sheets to the other, which is `turns` turns of a ring round a pole; or
@@ -215,11 +221,14 @@ export function traced(values, width, height, level, tolerance, least) {
       if (round.length === 0 && !edges.includes('head') && !edges.includes('foot')) {
         // A shape that a side of the sheets cut, and that is whole a sheet on: unless, cut by the west side, it reaches the last
         // sheet, so that its copy a sheet on is cut by the east side.
-        if (edges.includes('west') && outer.reduce((most, [x]) => Math.max(most, x), -Infinity) >= (turns - 1) * width) return null;
+        if (edges.includes('west') && reachesLast(outer)) return null;
         continue;
       }
       // What goes round the sphere: a ring round a pole for each line across, or none where it covers both poles, and the holes in
-      // it, once each. None of its rings is its outer ring: each bounds it as much as any other does.
+      // it, once each. None of its rings is its outer ring: each bounds it as much as any other does. A line that leaves the west
+      // side and comes back to it is the edge of a hole that side cut; if it reaches the last sheet, the hole's copy a sheet on is
+      // cut by the east side, and the hole is whole in no sheet.
+      if (lines.some(({ left, came, points }) => left === 'west' && came === 'west' && reachesLast(points))) return null;
       const rounds = round.map(({ points }) => turn(placed(points)));
       if (rounds.includes(null)) return null;
       all.push(...rounds.map((traced) => ({ traced, round: true, of, first: false })));
