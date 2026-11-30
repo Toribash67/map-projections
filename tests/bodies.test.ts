@@ -180,7 +180,8 @@ describe.each(BANDED)('the bands of %s', (id) => {
         expect(pairs, `${detail} band ${level}: pairs of rings that cross`).toBe(0);
       });
     }
-  });
+    // Four seconds here and twenty where the site is built, for the world with the most rings.
+  }, 120_000);
 
   test('a shape on the sphere and not on the sheet: no edge along the date line, and no point on a pole', async () => {
     // A shape of the sheet is slit along the date line and opened out along each pole. The cuts of a morph are made on the sphere,
